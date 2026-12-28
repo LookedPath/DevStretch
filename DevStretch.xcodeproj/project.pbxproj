@@ -1,0 +1,488 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+        B10000000000000000000001 = {isa = PBXBuildFile; productRef = B10000000000000000000002; };
+        B10000000000000000000004 = {isa = PBXBuildFile; fileRef = B10000000000000000000005; };
+		A10000000000000000000201 /* DevStretchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000101 /* DevStretchApp.swift */; };
+		A10000000000000000000202 /* AppCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000102 /* AppCoordinator.swift */; };
+		A10000000000000000000203 /* AppStateMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000103 /* AppStateMachine.swift */; };
+		A10000000000000000000204 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000104 /* NetworkMonitor.swift */; };
+		A10000000000000000000205 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000105 /* NotificationManager.swift */; };
+		A10000000000000000000206 /* RoutineStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000106 /* RoutineStore.swift */; };
+		A10000000000000000000207 /* Exercise.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000107 /* Exercise.swift */; };
+		A10000000000000000000208 /* SessionWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000108 /* SessionWindowController.swift */; };
+		A10000000000000000000209 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000109 /* SettingsWindowController.swift */; };
+		A1000000000000000000020A /* MenuBarDropdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000010A /* MenuBarDropdownView.swift */; };
+		A1000000000000000000020B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000010B /* SettingsView.swift */; };
+		A1000000000000000000020C /* SessionPopupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000010C /* SessionPopupView.swift */; };
+		A1000000000000000000020D /* ExerciseAnimationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000010D /* ExerciseAnimationView.swift */; };
+		A1000000000000000000020E /* JawUnloadAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000010E /* JawUnloadAnimation.swift */; };
+		A1000000000000000000020F /* ChinTuckAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000010F /* ChinTuckAnimation.swift */; };
+		A10000000000000000000210 /* UpperTrapeziusAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000110 /* UpperTrapeziusAnimation.swift */; };
+		A10000000000000000000211 /* LevatorScapulaeAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000111 /* LevatorScapulaeAnimation.swift */; };
+		A10000000000000000000212 /* ShoulderBladeResetAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000112 /* ShoulderBladeResetAnimation.swift */; };
+		A10000000000000000000213 /* routine.json in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000113 /* routine.json */; };
+		A10000000000000000000215 /* AppStateMachineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000115 /* AppStateMachineTests.swift */; };
+		A10000000000000000000216 /* AppStateMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000103 /* AppStateMachine.swift */; };
+		A10000000000000000000217 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000104 /* NetworkMonitor.swift */; };
+		A10000000000000000000218 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000105 /* NotificationManager.swift */; };
+		A10000000000000000000219 /* RoutineStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000106 /* RoutineStore.swift */; };
+		A1000000000000000000021A /* Exercise.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000107 /* Exercise.swift */; };
+		A1000000000000000000021B /* BreakSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000116 /* BreakSchedule.swift */; };
+		A1000000000000000000021C /* LaunchAtLoginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000117 /* LaunchAtLoginManager.swift */; };
+		A1000000000000000000021D /* BreakSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000116 /* BreakSchedule.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+        B10000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateManager.swift; sourceTree = "<group>"; };
+		A10000000000000000000010 /* DevStretch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DevStretch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000011 /* DevStretchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DevStretchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000101 /* DevStretchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevStretchApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000102 /* AppCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCoordinator.swift; sourceTree = "<group>"; };
+		A10000000000000000000103 /* AppStateMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateMachine.swift; sourceTree = "<group>"; };
+		A10000000000000000000104 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
+		A10000000000000000000105 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		A10000000000000000000106 /* RoutineStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutineStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000107 /* Exercise.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Exercise.swift; sourceTree = "<group>"; };
+		A10000000000000000000108 /* SessionWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionWindowController.swift; sourceTree = "<group>"; };
+		A10000000000000000000109 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
+		A1000000000000000000010A /* MenuBarDropdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarDropdownView.swift; sourceTree = "<group>"; };
+		A1000000000000000000010B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A1000000000000000000010C /* SessionPopupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPopupView.swift; sourceTree = "<group>"; };
+		A1000000000000000000010D /* ExerciseAnimationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseAnimationView.swift; sourceTree = "<group>"; };
+		A1000000000000000000010E /* JawUnloadAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JawUnloadAnimation.swift; sourceTree = "<group>"; };
+		A1000000000000000000010F /* ChinTuckAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChinTuckAnimation.swift; sourceTree = "<group>"; };
+		A10000000000000000000110 /* UpperTrapeziusAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpperTrapeziusAnimation.swift; sourceTree = "<group>"; };
+		A10000000000000000000111 /* LevatorScapulaeAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevatorScapulaeAnimation.swift; sourceTree = "<group>"; };
+		A10000000000000000000112 /* ShoulderBladeResetAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShoulderBladeResetAnimation.swift; sourceTree = "<group>"; };
+		A10000000000000000000113 /* routine.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = routine.json; sourceTree = "<group>"; };
+		A10000000000000000000114 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000115 /* AppStateMachineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateMachineTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000116 /* BreakSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakSchedule.swift; sourceTree = "<group>"; };
+		A10000000000000000000117 /* LaunchAtLoginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLoginManager.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A10000000000000000000301 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+                B10000000000000000000001 /* Sparkle */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000302 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A10000000000000000000400 = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000401 /* DevStretch */,
+				A1000000000000000000040A /* DevStretchTests */,
+				A10000000000000000000409 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000401 /* DevStretch */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000114 /* Info.plist */,
+				A10000000000000000000402 /* App */,
+				A10000000000000000000403 /* Core */,
+				A10000000000000000000404 /* Models */,
+				A10000000000000000000405 /* Windows */,
+				A10000000000000000000406 /* Views */,
+				A10000000000000000000408 /* Resources */,
+			);
+			path = DevStretch;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000402 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000101 /* DevStretchApp.swift */,
+				A10000000000000000000102 /* AppCoordinator.swift */,
+                B10000000000000000000005 /* UpdateManager.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000403 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000103 /* AppStateMachine.swift */,
+				A10000000000000000000117 /* LaunchAtLoginManager.swift */,
+				A10000000000000000000104 /* NetworkMonitor.swift */,
+				A10000000000000000000105 /* NotificationManager.swift */,
+				A10000000000000000000106 /* RoutineStore.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000404 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000107 /* Exercise.swift */,
+				A10000000000000000000116 /* BreakSchedule.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000405 /* Windows */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000108 /* SessionWindowController.swift */,
+				A10000000000000000000109 /* SettingsWindowController.swift */,
+			);
+			path = Windows;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000406 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				A1000000000000000000010A /* MenuBarDropdownView.swift */,
+				A1000000000000000000010B /* SettingsView.swift */,
+				A1000000000000000000010C /* SessionPopupView.swift */,
+				A10000000000000000000407 /* Animations */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000407 /* Animations */ = {
+			isa = PBXGroup;
+			children = (
+				A1000000000000000000010D /* ExerciseAnimationView.swift */,
+				A1000000000000000000010E /* JawUnloadAnimation.swift */,
+				A1000000000000000000010F /* ChinTuckAnimation.swift */,
+				A10000000000000000000110 /* UpperTrapeziusAnimation.swift */,
+				A10000000000000000000111 /* LevatorScapulaeAnimation.swift */,
+				A10000000000000000000112 /* ShoulderBladeResetAnimation.swift */,
+			);
+			path = Animations;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000408 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000113 /* routine.json */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000409 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000010 /* DevStretch.app */,
+				A10000000000000000000011 /* DevStretchTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000040A /* DevStretchTests */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000115 /* AppStateMachineTests.swift */,
+			);
+			path = DevStretchTests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A10000000000000000000501 /* DevStretch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000802 /* Build configuration list for PBXNativeTarget "DevStretch" */;
+			buildPhases = (
+				A10000000000000000000601 /* Sources */,
+				A10000000000000000000301 /* Frameworks */,
+				A10000000000000000000701 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DevStretch;
+			productName = DevStretch;
+            packageProductDependencies = (B10000000000000000000002,);
+			productReference = A10000000000000000000010 /* DevStretch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000502 /* DevStretchTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000803 /* Build configuration list for PBXNativeTarget "DevStretchTests" */;
+			buildPhases = (
+				A10000000000000000000602 /* Sources */,
+				A10000000000000000000302 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DevStretchTests;
+			productName = DevStretchTests;
+			productReference = A10000000000000000000011 /* DevStretchTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+        B10000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = B10000000000000000000003; productName = Sparkle; };
+        B10000000000000000000003 = {
+            isa = XCRemoteSwiftPackageReference;
+            repositoryURL = "https://github.com/sparkle-project/Sparkle.git";
+            requirement = {kind = exactVersion; version = 2.11.1; };
+        };
+
+/* Begin PBXProject section */
+		A10000000000000000000900 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = A10000000000000000000801 /* Build configuration list for PBXProject "DevStretch" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A10000000000000000000400;
+			productRefGroup = A10000000000000000000409 /* Products */;
+			projectDirPath = "";
+            packageReferences = (B10000000000000000000003,);
+			projectRoot = "";
+			targets = (
+				A10000000000000000000501 /* DevStretch */,
+				A10000000000000000000502 /* DevStretchTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A10000000000000000000701 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000213 /* routine.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A10000000000000000000601 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000201 /* DevStretchApp.swift in Sources */,
+				A10000000000000000000202 /* AppCoordinator.swift in Sources */,
+                B10000000000000000000004 /* UpdateManager.swift in Sources */,
+				A10000000000000000000203 /* AppStateMachine.swift in Sources */,
+				A10000000000000000000204 /* NetworkMonitor.swift in Sources */,
+				A10000000000000000000205 /* NotificationManager.swift in Sources */,
+				A10000000000000000000206 /* RoutineStore.swift in Sources */,
+				A10000000000000000000207 /* Exercise.swift in Sources */,
+				A1000000000000000000021B /* BreakSchedule.swift in Sources */,
+				A1000000000000000000021C /* LaunchAtLoginManager.swift in Sources */,
+				A10000000000000000000208 /* SessionWindowController.swift in Sources */,
+				A10000000000000000000209 /* SettingsWindowController.swift in Sources */,
+				A1000000000000000000020A /* MenuBarDropdownView.swift in Sources */,
+				A1000000000000000000020B /* SettingsView.swift in Sources */,
+				A1000000000000000000020C /* SessionPopupView.swift in Sources */,
+				A1000000000000000000020D /* ExerciseAnimationView.swift in Sources */,
+				A1000000000000000000020E /* JawUnloadAnimation.swift in Sources */,
+				A1000000000000000000020F /* ChinTuckAnimation.swift in Sources */,
+				A10000000000000000000210 /* UpperTrapeziusAnimation.swift in Sources */,
+				A10000000000000000000211 /* LevatorScapulaeAnimation.swift in Sources */,
+				A10000000000000000000212 /* ShoulderBladeResetAnimation.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000602 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000215 /* AppStateMachineTests.swift in Sources */,
+				A10000000000000000000216 /* AppStateMachine.swift in Sources */,
+				A10000000000000000000217 /* NetworkMonitor.swift in Sources */,
+				A10000000000000000000218 /* NotificationManager.swift in Sources */,
+				A10000000000000000000219 /* RoutineStore.swift in Sources */,
+				A1000000000000000000021A /* Exercise.swift in Sources */,
+				A1000000000000000000021D /* BreakSchedule.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A10000000000000000000811 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A10000000000000000000812 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A10000000000000000000821 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = DevStretch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.devstretch.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		A10000000000000000000822 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = DevStretch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.devstretch.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		A10000000000000000000831 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.devstretch.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		A10000000000000000000832 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.devstretch.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A10000000000000000000801 /* Build configuration list for PBXProject "DevStretch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000811 /* Debug */,
+				A10000000000000000000812 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000802 /* Build configuration list for PBXNativeTarget "DevStretch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000821 /* Debug */,
+				A10000000000000000000822 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000803 /* Build configuration list for PBXNativeTarget "DevStretchTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000831 /* Debug */,
+				A10000000000000000000832 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A10000000000000000000900 /* Project object */;
+}

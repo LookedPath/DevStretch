@@ -1,0 +1,16 @@
+# Xcode / Swift build artifacts
+build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+.swiftpm/
+.build/
+
+# macOS
+.DS_Store
+
+# Release tooling
+__pycache__/
+*.ed25519
+*.private-key
+.env

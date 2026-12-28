@@ -1,0 +1,101 @@
+name: Release DevStretch
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+concurrency:
+  group: devstretch-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pages: read
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate tag, repository and Pages source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release.py validate "$RELEASE_TAG"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
+          pages=$(gh api "repos/$GITHUB_REPOSITORY/pages")
+          test "$(jq -r .build_type <<< "$pages")" = workflow
+          base=$(jq -er .html_url <<< "$pages")
+          feed="${base%/}/appcast.xml"
+          echo "SPARKLE_FEED_URL=$feed" >> "$GITHUB_ENV"
+          SPARKLE_FEED_URL="$feed" python3 scripts/release.py plist "$RUNNER_TEMP/release.plist"
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          if [[ -n "$latest" ]]; then
+            python3 scripts/release.py validate "$RELEASE_TAG" "$latest"
+            gh release download "$latest" --pattern update-channel.txt --dir "$RUNNER_TEMP"
+            printf '%s\n%s\n' "$feed" "$SPARKLE_PUBLIC_KEY" | cmp - "$RUNNER_TEMP/update-channel.txt"
+          fi
+          mkdir -p build
+          printf '%s\n%s\n' "$feed" "$SPARKLE_PUBLIC_KEY" > build/update-channel.txt
+
+      - name: Test release metadata and app
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+          swift package resolve --force-resolved-versions
+          swift test
+
+      - name: Build universal ad-hoc signed app
+        run: ./scripts/build_app.sh
+
+      - name: Sign and verify archive and appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ./scripts/sign_release.sh
+
+      - name: Stage signed feed
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: build/pages
+          retention-days: 7
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes=(--generate-notes)
+          if [[ -f "releases/$RELEASE_TAG.txt" ]]; then
+            notes=(--notes-file "releases/$RELEASE_TAG.txt")
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag --latest \
+            --title "DevStretch ${RELEASE_TAG#v}" "${notes[@]}" \
+            "build/DevStretch-$RELEASE_TAG.zip" "build/DevStretch-$RELEASE_TAG.zip.sha256" \
+            build/pages/appcast.xml build/update-channel.txt
+
+  pages:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Prevent an old rerun from replacing a newer feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GITHUB_REF_NAME"
+      - name: Deploy signed feed
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

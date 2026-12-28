@@ -1,0 +1,60 @@
+{
+  "routineTitle": "2-Minute Desk Stretch & Jaw Reset",
+  "exercises": [
+    {
+      "id": "jaw_unload",
+      "title": "Jaw Unload",
+      "cue": "Tongue tip behind upper front teeth (\"N\" spot), lips closed, teeth slightly apart.",
+      "timingMode": "timedWithReps",
+      "durationSeconds": 20,
+      "holdSeconds": 5,
+      "reps": 4,
+      "bilateral": false,
+      "animation": "jawUnload"
+    },
+    {
+      "id": "chin_tucks",
+      "title": "Chin Tucks",
+      "cue": "Sit tall, look straight ahead, glide chin straight back (no tilting).",
+      "timingMode": "holdAndReps",
+      "durationSeconds": 20,
+      "holdSeconds": 5,
+      "reps": 4,
+      "bilateral": false,
+      "animation": "chinTucks"
+    },
+    {
+      "id": "upper_trapezius",
+      "title": "Upper Trapezius Stretch",
+      "cue": "Anchor one hand under the chair edge, gently tilt ear toward the opposite shoulder. Keep tension mild (3–4/10).",
+      "timingMode": "bilateralHold",
+      "durationSeconds": 30,
+      "holdSeconds": 15,
+      "reps": 1,
+      "bilateral": true,
+      "animation": "upperTrapezius"
+    },
+    {
+      "id": "levator_scapulae",
+      "title": "Seated Levator Scapulae Stretch",
+      "cue": "Anchor one hand under the chair, turn head 45°, gently guide chin down toward the opposite armpit.",
+      "timingMode": "bilateralHold",
+      "durationSeconds": 30,
+      "holdSeconds": 15,
+      "reps": 1,
+      "bilateral": true,
+      "animation": "levatorScapulae"
+    },
+    {
+      "id": "shoulder_blade_reset",
+      "title": "Shoulder Blade Reset",
+      "cue": "Draw shoulder blades back and down (away from ears).",
+      "timingMode": "holdAndReps",
+      "durationSeconds": 20,
+      "holdSeconds": 5,
+      "reps": 4,
+      "bilateral": false,
+      "animation": "shoulderBladeReset"
+    }
+  ]
+}

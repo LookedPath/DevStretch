@@ -1,0 +1,36 @@
+# Publishing DevStretch
+
+The tag workflow builds a universal macOS 14+ ZIP, signs it and its update feed using Sparkle, creates a GitHub release and deploys the feed to GitHub Pages. No Apple Developer account is used. Ad-hoc signing does not confer Apple trust or notarization. Sparkle verifies future updates against the public key in the installed app. It cannot establish trust in the initial download.
+
+## Before the first tag
+
+1. Publish the local repository as [LookedPath/DevStretch](https://github.com/LookedPath/DevStretch) with public visibility and `origin` pointing to that repository. Commit and push the source, Xcode project, Package.swift, Package.resolved, scripts and `.github/workflows/release.yml` to the default branch. Check `git status` for untracked files. Do not commit keys.
+2. In **Settings → Pages**, select **GitHub Actions** as the source. This workflow owns the entire Pages site. Use a dedicated repository if that site already hosts other content. Keep its HTTPS URL stable. In **Settings → Environments → github-pages**, allow deployments from tags matching `v*`. Restrict creation and deletion of release tags to trusted maintainers using a tag ruleset. Only release trusted, reviewed commits.
+3. On the maintainer Mac, use an authenticated GitHub CLI with repository admin access. Run `./scripts/setup_updates.sh` from the checkout. Verify the destination when prompted. The script creates or reuses a dedicated Sparkle Keychain entry, then configures the repository Actions secret `SPARKLE_PRIVATE_KEY` and variable `SPARKLE_PUBLIC_KEY`. It refuses to overwrite an existing configuration. The private key is exported to a temporary owner-only file and removed on exit. Never put it in a workflow variable, command argument, release asset or commit.
+4. Keep an encrypted backup of the Keychain entry. The account name is `DevStretch-OWNER/REPOSITORY` with the exact spelling from origin. To export directly to protected storage, use `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account "DevStretch-OWNER/REPOSITORY" -x /path/on/encrypted/storage/DevStretch.private-key`. Losing this key can force existing users to reinstall manually. Never regenerate it for a monthly release. If setup is interrupted, finish the missing setting using the same key. The public value is available via the same command with `-p` instead of `-x PATH`.
+
+## Release a version
+
+Use a zero-padded month. For example, the first September release is `v2026.09`, followed by `v2026.09.1`, `v2026.09.2`, through `v2026.09.99`. October starts at `v2026.10`. The app displays the version without the v. Sparkle compares numeric bundle builds such as `2026.9.0` and `2026.9.1`. Revisions are limited to two digits for CFBundleVersion.
+
+Optionally commit plain text release notes in `releases/v2026.09.txt` before tagging. These appear in both the signed feed and GitHub release. Otherwise GitHub generates release notes and Sparkle shows a brief message.
+
+```sh
+swift test
+python3 -m unittest discover -s scripts
+git status
+git push origin main
+git tag -a v2026.09 -m "DevStretch 2026.09"
+git push origin v2026.09
+```
+
+Replace the example tag with the intended month. Wait for both workflow jobs to succeed before pushing another tag. The workflow verifies the version is newer than the latest stable release and checks the previous release's update-channel.txt to catch key or URL changes. It publishes only the latest full update in appcast.xml, so older installations can update directly. Keep the release assets public. The .sha256 file verifies ZIP integrity, not developer identity.
+
+## Verify and recover
+
+- Download the published ZIP and checksum into the same folder and run `shasum -a 256 -c DevStretch-v2026.09.zip.sha256`. After extraction run `codesign --verify --deep --strict DevStretch.app`.
+- Check that the Pages URL ending in /appcast.xml returns the exact signed XML asset from the latest release. Do not edit or reformat it. The Pages site serves the feed at this path, without a homepage.
+- Install the first release in Applications. Check for updates there, then test an actual upgrade with the next tag. Test both CPU types where available. Builds made without RELEASE_TAG are disconnected from production updates.
+- If only Pages failed, fix its deployment permissions and rerun the failed job while the staged artifact is available (seven days). Do not replace an already published ZIP. If necessary deploy the original signed appcast.xml from the latest release unchanged, or publish a newer tag.
+
+See [Sparkle's publishing guide](https://sparkle-project.org/documentation/publishing/) and [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
