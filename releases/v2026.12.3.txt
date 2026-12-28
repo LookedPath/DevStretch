@@ -1,0 +1,3 @@
+This is a minor update:
+
+- In some instances there can be brief network disconnections, for instance when connecting to a VPN or when changing APs, now the app waits for 30s before marking you as not at work.
