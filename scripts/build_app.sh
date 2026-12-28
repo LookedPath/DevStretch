@@ -21,7 +21,7 @@ test -d "$FRAMEWORK"
 rm -rf "$APP_DIR"
 mkdir -p "$CONTENTS"/{MacOS,Resources,Frameworks}
 cp "$BIN_DIR/DevStretch" "$CONTENTS/MacOS/"
-cp DevStretch/Resources/routine.json "$CONTENTS/Resources/"
+cp DevStretch/Resources/{routine.json,DevStretch.icns} "$CONTENTS/Resources/"
 cp "$SPARKLE/LICENSE" "$CONTENTS/Resources/Sparkle-LICENSE.txt"
 ditto "$FRAMEWORK" "$CONTENTS/Frameworks/Sparkle.framework"
 python3 scripts/release.py plist "$CONTENTS/Info.plist"

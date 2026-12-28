@@ -1,0 +1,9 @@
+DevStretch now remembers your reminder schedule across app restarts and Mac reboots. Snoozes, extra time and pauses carry over. If a reminder was missed while the app was closed, it becomes due once when you return to work.
+
+This release also adds a new app icon and a drag-and-drop installer for Intel and Apple Silicon Macs.
+
+Already using DevStretch? Choose Check for Updates… in the menu bar.
+
+Installing for the first time? Open DevStretch-v2026.12.2.dmg, drag DevStretch into Applications, eject the disk image and launch the app from Applications. Enable launch at login in General to resume reminders automatically after a reboot.
+
+Requires macOS 14 or later. This app is ad-hoc signed without Apple notarization. See the README for first-launch guidance.

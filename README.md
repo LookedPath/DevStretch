@@ -1,10 +1,12 @@
+<img src="artwork/DevStretch.png" alt="DevStretch icon" width="104">
+
 # DevStretch
 
 A native macOS 14+ menu bar app for guided desk stretches. It runs without a Dock icon. The default routine has five exercises and two minutes of movement, plus two seconds to switch sides on each bilateral exercise.
 
 ## Getting started
 
-1. Build and open the app using the instructions below.
+1. [Install DevStretch](#updates-and-installation) and open it from Applications.
 2. On your work network, choose **Use Current Network**. You can also try a stretch without enabling reminders.
 3. Allow notifications for banners. If notifications are denied, **Due** still appears in the menu.
 4. Open **Settings** with Command-comma while the menu is open.
@@ -24,6 +26,10 @@ The app compares the default router IP using SystemConfiguration and NWPathMonit
 
 Only one reminder is active at a time. **Add 10 min** extends a countdown. **Snooze** replaces a due reminder or session with a new countdown. Pause for 30 minutes, an hour, until local midnight, or until resumed. Leaving work or entering a break clears the reminder. Returning starts a fresh interval unless a timed pause still applies.
 
+DevStretch saves the next reminder time, snoozes, extensions, and pauses locally. If a stretch is due at 10:30 and you reboot at 10:15, it remains due at 10:30. When the app reopens, it waits for network detection. A missed reminder becomes due once. An already due reminder stays due without repeating its banner. Scheduled breaks and days off still reset the interval. Closing the app mid-exercise preserves the prior reminder schedule. The individual exercise timer starts over.
+
+Enable **Launch DevStretch automatically at login** in General to resume after a reboot without opening the app manually. Reminders require the app to be running.
+
 With idle detection enabled, the app checks elapsed time since the last input without collecting keystrokes. After five minutes of inactivity during a countdown, it defers reminders and restarts the interval on return. Optional history stores up to 1,000 completion timestamps in local preferences. Turning recording off keeps previous entries until you choose **Clear History**.
 
 ### Session controls
@@ -35,7 +41,9 @@ With idle detection enabled, the app checks elapsed time since the last input wi
 
 ## Updates and installation
 
-Download the DevStretch ZIP from the [latest GitHub release](https://github.com/LookedPath/DevStretch/releases/latest). Extract it and move DevStretch.app to Applications before launching. The release runs on Intel and Apple Silicon Macs. It is ad-hoc signed and has no Apple notarization. If macOS blocks the first launch, verify the download and follow [Apple’s guidance for opening an app from an unidentified developer](https://support.apple.com/en-us/102445) only if you trust its source.
+Open the [latest GitHub release](https://github.com/LookedPath/DevStretch/releases/latest). Download the DMG, open it, drag **DevStretch** onto **Applications**, eject the disk image, then launch the app from Applications. For ZIP-only releases, extract the DevStretch ZIP and move the app to Applications manually.
+
+The release runs on Intel and Apple Silicon Macs. It is ad-hoc signed and has no Apple notarization. If macOS blocks the first launch, verify the download and follow [Apple’s guidance for opening an app from an unidentified developer](https://support.apple.com/en-us/102445) only if you trust its source.
 
 Release builds include [Sparkle 2](https://sparkle-project.org/). Choose **Check for Updates…** from the menu, or open **Settings → Updates** for daily or weekly checks, optional automatic installation, and release notes. Sparkle asks permission for automatic checks. It verifies signed update feeds and archives. Checking contacts GitHub Pages and downloads use GitHub Releases. During an exercise, manual checks are disabled and update relaunches are deferred until the session ends.
 
@@ -51,6 +59,8 @@ open build/DevStretch.app
 ```
 
 The script creates a local ad-hoc signed bundle with Sparkle, the menu bar Info.plist and routine.json. Local builds omit the public update channel. Use the bundled app for notification and login-item testing. This local build is not notarized for distribution.
+
+After building the app, run `./scripts/build_dmg.sh` to create and verify `build/DevStretch.dmg`. The script installs hash-pinned tools into a local Python virtual environment. To regenerate the multi-resolution app icon from `artwork/DevStretch.png`, run `./scripts/build_icon.sh` before building.
 
 Alternatively, open DevStretch.xcodeproj in Xcode and run the DevStretch scheme. If Xcode reports incompatible first-launch components after an update, complete Xcode's first-launch setup.
 

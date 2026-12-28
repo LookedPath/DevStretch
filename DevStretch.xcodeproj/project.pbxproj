@@ -28,6 +28,7 @@
 		A10000000000000000000211 /* LevatorScapulaeAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000111 /* LevatorScapulaeAnimation.swift */; };
 		A10000000000000000000212 /* ShoulderBladeResetAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000112 /* ShoulderBladeResetAnimation.swift */; };
 		A10000000000000000000213 /* routine.json in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000113 /* routine.json */; };
+		B10000000000000000000006 /* DevStretch.icns in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* DevStretch.icns */; };
 		A10000000000000000000215 /* AppStateMachineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000115 /* AppStateMachineTests.swift */; };
 		A10000000000000000000216 /* AppStateMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000103 /* AppStateMachine.swift */; };
 		A10000000000000000000217 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000104 /* NetworkMonitor.swift */; };
@@ -62,6 +63,7 @@
 		A10000000000000000000111 /* LevatorScapulaeAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevatorScapulaeAnimation.swift; sourceTree = "<group>"; };
 		A10000000000000000000112 /* ShoulderBladeResetAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShoulderBladeResetAnimation.swift; sourceTree = "<group>"; };
 		A10000000000000000000113 /* routine.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = routine.json; sourceTree = "<group>"; };
+		B10000000000000000000007 /* DevStretch.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = DevStretch.icns; sourceTree = "<group>"; };
 		A10000000000000000000114 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000115 /* AppStateMachineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateMachineTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000116 /* BreakSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakSchedule.swift; sourceTree = "<group>"; };
@@ -178,6 +180,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000113 /* routine.json */,
+				B10000000000000000000007 /* DevStretch.icns */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -279,6 +282,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000213 /* routine.json in Resources */,
+				B10000000000000000000006 /* DevStretch.icns in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

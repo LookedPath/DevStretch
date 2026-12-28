@@ -26,8 +26,23 @@ git push origin v2026.09.1
 
 Replace the example tag with the intended month. Wait for both workflow jobs to succeed before pushing another tag. The workflow verifies the version is newer than the latest stable release and checks the previous release's update-channel.txt to catch key or URL changes. It publishes only the latest full update in appcast.xml, so older installations can update directly. Keep the release assets public. The .sha256 file verifies ZIP integrity, not developer identity.
 
+## First-install disk image
+
+If the release has no DMG, package the exact app from the published ZIP. In a clean checkout of the release tag, replace the example tag below and run the commands on macOS.
+
+```sh
+export RELEASE_TAG=v2026.12.2
+mkdir -p build
+gh release download "$RELEASE_TAG" --pattern "DevStretch-$RELEASE_TAG.zip*" --dir build
+(cd build && shasum -a 256 -c "DevStretch-$RELEASE_TAG.zip.sha256")
+ditto -x -k "build/DevStretch-$RELEASE_TAG.zip" build
+./scripts/build_dmg.sh
+gh release upload "$RELEASE_TAG" "build/DevStretch-$RELEASE_TAG.dmg" "build/DevStretch-$RELEASE_TAG.dmg.sha256"
+```
+
 ## Verify and recover
 
+- Download the DMG and its .sha256 file. Verify the checksum, then open the image and drag the app to Applications. The DMG contains the same ad-hoc signed app as the ZIP. Sparkle uses the ZIP exclusively.
 - Download the published ZIP and checksum into the same folder and run `shasum -a 256 -c DevStretch-v2026.09.1.zip.sha256`. After extraction run `codesign --verify --deep --strict DevStretch.app`.
 - Check that the Pages URL ending in /appcast.xml returns the exact signed XML asset from the latest release. Do not edit or reformat it. The Pages site serves the feed at this path, without a homepage.
 - Install the first release in Applications. Check for updates there, then test an actual upgrade with the next tag. Test both CPU types where available. Builds made without RELEASE_TAG are disconnected from production updates.

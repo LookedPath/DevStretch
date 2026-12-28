@@ -494,4 +494,92 @@ final class AppStateMachineTests: XCTestCase {
         XCTAssertEqual(m.remainingSeconds, 3600)
         XCTAssertEqual(sender.reminderSendCount, 0)
     }
+
+    func testRestartRestoresOriginalDeadlineAfterDelayedNetwork() {
+        let first = makeMachine()
+        let deadline = first.targetFireDate
+        time.addTimeInterval(1200)
+        network.currentGatewayIP = nil
+        let rebooted = makeMachine()
+        XCTAssertEqual(rebooted.state, .offWork)
+        time.addTimeInterval(20)
+        network.currentGatewayIP = "work"
+        rebooted.handleWake()
+        XCTAssertEqual(rebooted.targetFireDate, deadline)
+        XCTAssertEqual(rebooted.remainingSeconds, 2380)
+        XCTAssertEqual(rebooted.countdownLength, 3600)
+    }
+
+    func testRestartPreservesSnoozeAndExtension() {
+        let m = makeMachine()
+        m.startSessionNow()
+        m.snooze()
+        time.addTimeInterval(200)
+        let resumed = makeMachine()
+        XCTAssertEqual(resumed.remainingSeconds, 400)
+        resumed.extendCountdown()
+        time.addTimeInterval(100)
+        XCTAssertEqual(makeMachine().remainingSeconds, 900)
+    }
+
+    func testRestartOverdueSendsOnceAndRestoresDue() {
+        _ = makeMachine()
+        time.addTimeInterval(7200)
+        let rebooted = makeMachine()
+        rebooted.handleWake()
+        XCTAssertEqual(rebooted.state, .awaitingUser)
+        let again = makeMachine()
+        again.handleWake()
+        XCTAssertEqual(again.state, .awaitingUser)
+        XCTAssertEqual(sender.reminderSendCount, 1)
+    }
+
+    func testRestartRestoresPausedTimeAndAccountsForExpiredPause() {
+        let m = makeMachine()
+        time.addTimeInterval(400)
+        m.pause(minutes: 30)
+        time.addTimeInterval(500)
+        let paused = makeMachine()
+        XCTAssertTrue(paused.isPaused)
+        XCTAssertEqual(paused.remainingSeconds, 3200)
+        time.addTimeInterval(1500)
+        let resumed = makeMachine()
+        XCTAssertEqual(resumed.remainingSeconds, 3000)
+        resumed.pause()
+        time.addTimeInterval(1000)
+        let again = makeMachine()
+        XCTAssertTrue(again.isPaused)
+        again.togglePause()
+        XCTAssertEqual(again.remainingSeconds, 3000)
+    }
+
+    func testRestartAfterNetworkChangeDiscardsDeadline() {
+        _ = makeMachine()
+        time.addTimeInterval(1200)
+        network.currentGatewayIP = "home"
+        XCTAssertEqual(makeMachine().state, .offWork)
+        network.currentGatewayIP = "work"
+        XCTAssertEqual(makeMachine().remainingSeconds, 3600)
+    }
+
+    func testRestartAcrossBreakUsesFreshInterval() {
+        let m = makeMachine()
+        var lunch = BreakWindow(isEnabled: true)
+        lunch.updateStart(from: time.addingTimeInterval(600))
+        lunch.updateEnd(from: time.addingTimeInterval(1200))
+        m.breakWindows = [lunch]
+        time.addTimeInterval(4000)
+        let rebooted = makeMachine()
+        rebooted.handleWake()
+        XCTAssertEqual(rebooted.remainingSeconds, 3600)
+        XCTAssertEqual(sender.reminderSendCount, 0)
+    }
+
+    func testRestartDuringManualStretchPreservesSchedule() {
+        let m = makeMachine()
+        let original = m.targetFireDate
+        m.startSessionNow()
+        time.addTimeInterval(30)
+        XCTAssertEqual(makeMachine().targetFireDate, original)
+    }
 }

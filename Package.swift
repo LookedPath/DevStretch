@@ -18,7 +18,8 @@ let package = Package(
             dependencies: [.product(name: "Sparkle", package: "Sparkle")],
             path: "DevStretch",
             exclude: [
-                "Info.plist"
+                "Info.plist",
+                "Resources/DevStretch.icns"
             ],
             resources: [
                 .copy("Resources/routine.json")

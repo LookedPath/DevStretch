@@ -66,7 +66,7 @@ final class AppServices {
         StretchShortcut.shared.configure(UserDefaults.standard.bool(forKey: "stretchShortcut"))
         NSApp.setActivationPolicy(.accessory)
         notificationManager.configureCategoriesAndRequestPermission()
-        networkMonitor.refreshNow()
+        stateMachine.handleWake()
         launchAtLoginManager.refreshStatus()
     }
 }

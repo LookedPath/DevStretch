@@ -12,6 +12,21 @@ enum AppWorkflowState: String, Equatable, Sendable {
 
 @MainActor
 final class AppStateMachine: ObservableObject {
+    // Checkpoint the schedule only when it changes. A manual exercise leaves the
+    // preceding reminder intact until the routine finishes or is snoozed.
+    private struct SavedReminder: Codable {
+        enum Phase: Codable {
+            case countdown(deadline: Date, length: TimeInterval)
+            case paused(remaining: TimeInterval, until: Date?)
+            case due
+        }
+        let phase: Phase
+        let savedAt: Date
+    }
+
+    private static let reminderKey = "savedReminder.v1"
+    private var pendingRestore: SavedReminder?
+
     static let workGatewayDefaultsKey = "workGatewayIP"
     static let intervalMinutesDefaultsKey = "intervalMinutes"
     static let breakWindowsDefaultsKey = "breakWindows"
@@ -185,9 +200,12 @@ final class AppStateMachine: ObservableObject {
         self.now = clock()
         self.lastKnownGateway = networkMonitor.currentGatewayIP
 
-        notificationManager.clearReminderNotifications()
+        if let data = defaults.data(forKey: Self.reminderKey) {
+            pendingRestore = try? JSONDecoder().decode(SavedReminder.self, from: data)
+        }
         bindObservers(enableLiveTimers: enableLiveTimers)
         evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP)
+        if state == .offWork || state == .paused { notificationManager.clearReminderNotifications() }
     }
 
     deinit {
@@ -206,6 +224,7 @@ final class AppStateMachine: ObservableObject {
         guard state == .countdown, let deadline = targetFireDate else { return }
         countdownLength += 600
         targetFireDate = deadline.addingTimeInterval(600)
+        saveReminder()
     }
 
     var remainingSeconds: TimeInterval {
@@ -288,6 +307,7 @@ final class AppStateMachine: ObservableObject {
             targetFireDate = nil
             notificationManager.clearReminderNotifications()
             state = .paused
+            saveReminder()
             updateTimerLifecycle()
         }
     }
@@ -405,10 +425,23 @@ final class AppStateMachine: ObservableObject {
         }
         if isAtWork != effectiveAtWork { isAtWork = effectiveAtWork }
 
+        // DHCP can still be resolving at login. Wait for a known route before
+        // deciding if the saved reminder belongs to this work period.
+        if pendingRestore != nil, !detected.isEmpty, !effectiveAtWork {
+            forgetReminder()
+        }
         if effectiveAtWork {
+            if state == .offWork, let saved = pendingRestore {
+                pendingRestore = nil
+                if !schedule.crossedTimeOff(from: saved.savedAt, to: now) {
+                    restore(saved)
+                    return
+                }
+            }
             isManualOffWorkSession = false
             if state == .offWork && pauseEnd != nil {
                 state = .paused
+                saveReminder()
                 updateTimerLifecycle()
             } else if state == .offWork {
                 pausedRemainingSeconds = nil
@@ -442,6 +475,61 @@ final class AppStateMachine: ObservableObject {
         onSessionFinished?()
     }
 
+    private func forgetReminder() {
+        pendingRestore = nil
+        defaults.removeObject(forKey: Self.reminderKey)
+    }
+
+    private func saveReminder() {
+        let phase: SavedReminder.Phase
+        switch state {
+        case .countdown:
+            guard let targetFireDate else { return }
+            phase = .countdown(deadline: targetFireDate, length: countdownLength)
+        case .paused:
+            phase = .paused(remaining: remainingSeconds, until: pauseEnd)
+        case .awaitingUser:
+            phase = .due
+        default:
+            return
+        }
+        pendingRestore = nil
+        let saved = SavedReminder(phase: phase, savedAt: clock())
+        if let data = try? JSONEncoder().encode(saved) {
+            defaults.set(data, forKey: Self.reminderKey)
+        }
+    }
+
+    private func restore(_ saved: SavedReminder) {
+        switch saved.phase {
+        case let .countdown(deadline, length):
+            restoreCountdown(deadline: deadline, length: length)
+        case let .paused(remaining, until):
+            if let until, until <= now {
+                restoreCountdown(deadline: until.addingTimeInterval(remaining), length: remaining)
+            } else {
+                pauseEnd = until
+                pausedRemainingSeconds = remaining
+                state = .paused
+                saveReminder()
+                updateTimerLifecycle()
+            }
+        case .due:
+            state = .awaitingUser
+            saveReminder()
+            updateTimerLifecycle()
+        }
+    }
+
+    private func restoreCountdown(deadline: Date, length: TimeInterval) {
+        targetFireDate = deadline
+        countdownLength = length
+        lastCountdownCheck = now
+        state = .countdown
+        saveReminder()
+        updateTimerLifecycle()
+    }
+
     private func startCountdown(durationSeconds: TimeInterval) {
         now = clock()
         idleSince = nil
@@ -452,6 +540,7 @@ final class AppStateMachine: ObservableObject {
         lastCountdownCheck = now
         countdownLength = max(1, durationSeconds)
         targetFireDate = now.addingTimeInterval(countdownLength)
+        saveReminder()
         updateTimerLifecycle()
     }
 
@@ -459,6 +548,7 @@ final class AppStateMachine: ObservableObject {
         guard state != .awaitingUser else { return }
         targetFireDate = nil
         state = .awaitingUser
+        saveReminder()
 
         notificationManager.sendReminderNotification(duration: routine.durationLabel)
         updateTimerLifecycle()
@@ -466,6 +556,7 @@ final class AppStateMachine: ObservableObject {
 
     private func transitionToOffWork() {
         guard state != .offWork else { updateTimerLifecycle(); return }
+        forgetReminder()
         targetFireDate = nil
         pausedRemainingSeconds = nil
         notificationManager.clearReminderNotifications()
