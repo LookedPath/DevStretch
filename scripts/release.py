@@ -10,12 +10,27 @@ from urllib.parse import urlparse
 
 
 def version(tag):
-    match = re.fullmatch(r"v([1-9][0-9]{3})\.(0[1-9]|1[0-2])(?:\.([1-9][0-9]?))?", tag)
+    match = re.fullmatch(r"v([1-9][0-9]{3})\.(0[1-9]|1[0-2])\.([1-9][0-9]?)", tag)
     if not match:
-        raise ValueError("Expected vYYYY.MM or vYYYY.MM.N (N = 1 to 99)")
+        raise ValueError("Expected vYYYY.MM.N (N = 1 to 99)")
     year, month, revision = match.groups()
     # Numeric components satisfy CFBundleVersion's 4.2.2 digit limits.
-    return tag[1:], f"{year}.{int(month)}.{revision or 0}"
+    return tag[1:], f"{year}.{int(month)}.{revision}"
+
+
+def validate_next(tag, latest=""):
+    year, month, revision = map(int, version(tag)[1].split("."))
+    expected = 1
+    if latest:
+        prev_year, prev_month, prev_revision = map(int, version(latest)[1].split("."))
+        if (year, month) < (prev_year, prev_month):
+            raise ValueError(f"Release month precedes {latest}")
+        if (year, month) == (prev_year, prev_month):
+            expected = prev_revision + 1
+    if expected > 99:
+        raise ValueError("Monthly build limit reached")
+    if revision != expected:
+        raise ValueError(f"Expected v{year}.{month:02d}.{expected}")
 
 
 def metadata(env):
@@ -67,9 +82,9 @@ def verify_feed(path, env):
 if __name__ == "__main__":
     command, value, *extra = sys.argv[1:]
     if command == "validate":
-        _, build = version(value)
-        if extra and tuple(map(int, build.split("."))) <= tuple(map(int, version(extra[0])[1].split("."))):
-            sys.exit("Release must be newer than the latest published version")
+        version(value)
+        if extra:
+            validate_next(value, extra[0])
     elif command == "plist":
         Path(value).write_bytes(plistlib.dumps(metadata(os.environ)))
     elif command == "verify":

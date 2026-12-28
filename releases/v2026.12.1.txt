@@ -1,0 +1,10 @@
+DevStretch is a macOS menu bar app that reminds you to take a stretch break on your work network.
+
+- Follow five animated exercises or customize the order, timing and repetitions.
+- Choose working days, breaks and reminder intervals.
+- Pause, snooze or start a stretch directly from the menu bar.
+- Check for signed updates in Settings → Updates.
+
+Requires macOS 14 or later on Apple Silicon or Intel.
+
+Download DevStretch-v2026.12.1.zip, extract it and move DevStretch.app to Applications before opening it. This release is ad-hoc signed and has no Apple notarization. macOS may block the first launch. See the installation instructions in the repository README.

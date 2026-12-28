@@ -11,24 +11,24 @@ The tag workflow builds a universal macOS 14+ ZIP, signs it and its update feed 
 
 ## Release a version
 
-Use a zero-padded month. For example, the first September release is `v2026.09`, followed by `v2026.09.1`, `v2026.09.2`, through `v2026.09.99`. October starts at `v2026.10`. The app displays the version without the v. Sparkle compares numeric bundle builds such as `2026.9.0` and `2026.9.1`. Revisions are limited to two digits for CFBundleVersion.
+Use `vYYYY.MM.N` with a zero-padded month. Each month starts at `.1` and subsequent releases increment by one. For example, `v2026.12.1` is followed by `v2026.12.2` and January starts at `v2027.01.1`. The workflow rejects skipped or repeated numbers and older months. The app displays the version without the v. Sparkle compares numeric bundle builds such as `2027.1.1`. The two-digit CFBundleVersion revision allows up to 99 releases per month.
 
-Optionally commit plain text release notes in `releases/v2026.09.txt` before tagging. These appear in both the signed feed and GitHub release. Otherwise GitHub generates release notes and Sparkle shows a brief message.
+Optionally commit plain text release notes in `releases/v2026.09.1.txt` before tagging. These appear in both the signed feed and GitHub release. Otherwise GitHub generates release notes and Sparkle shows a brief message.
 
 ```sh
 swift test
 python3 -m unittest discover -s scripts
 git status
 git push origin main
-git tag -a v2026.09 -m "DevStretch 2026.09"
-git push origin v2026.09
+git tag -a v2026.09.1 -m "DevStretch 2026.09.1"
+git push origin v2026.09.1
 ```
 
 Replace the example tag with the intended month. Wait for both workflow jobs to succeed before pushing another tag. The workflow verifies the version is newer than the latest stable release and checks the previous release's update-channel.txt to catch key or URL changes. It publishes only the latest full update in appcast.xml, so older installations can update directly. Keep the release assets public. The .sha256 file verifies ZIP integrity, not developer identity.
 
 ## Verify and recover
 
-- Download the published ZIP and checksum into the same folder and run `shasum -a 256 -c DevStretch-v2026.09.zip.sha256`. After extraction run `codesign --verify --deep --strict DevStretch.app`.
+- Download the published ZIP and checksum into the same folder and run `shasum -a 256 -c DevStretch-v2026.09.1.zip.sha256`. After extraction run `codesign --verify --deep --strict DevStretch.app`.
 - Check that the Pages URL ending in /appcast.xml returns the exact signed XML asset from the latest release. Do not edit or reformat it. The Pages site serves the feed at this path, without a homepage.
 - Install the first release in Applications. Check for updates there, then test an actual upgrade with the next tag. Test both CPU types where available. Builds made without RELEASE_TAG are disconnected from production updates.
 - If only Pages failed, fix its deployment permissions and rerun the failed job while the staged artifact is available (seven days). Do not replace an already published ZIP. If necessary deploy the original signed appcast.xml from the latest release unchanged, or publish a newer tag.
