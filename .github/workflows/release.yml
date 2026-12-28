@@ -55,6 +55,9 @@ jobs:
       - name: Build universal ad-hoc signed app
         run: ./scripts/build_app.sh
 
+      - name: Build drag-and-drop installer
+        run: ./scripts/build_dmg.sh
+
       - name: Sign and verify archive and appcast
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
@@ -77,6 +80,7 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" --verify-tag --latest \
             --title "DevStretch ${RELEASE_TAG#v}" "${notes[@]}" \
+            "build/DevStretch-$RELEASE_TAG.dmg" "build/DevStretch-$RELEASE_TAG.dmg.sha256" \
             "build/DevStretch-$RELEASE_TAG.zip" "build/DevStretch-$RELEASE_TAG.zip.sha256" \
             build/pages/appcast.xml build/update-channel.txt
 
