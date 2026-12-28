@@ -10,13 +10,21 @@ enum AppWorkflowState: String, Equatable, Sendable {
     case inSession = "IN_SESSION"
 }
 
+struct DailyStretchSummary: Identifiable, Equatable, Sendable {
+    var id: Date { day }
+    let day: Date
+    let completed: Int
+    let skipped: Int
+    let isWorkDay: Bool
+}
+
 @MainActor
 final class AppStateMachine: ObservableObject {
     // Checkpoint the schedule only when it changes. A manual exercise leaves the
     // preceding reminder intact until the routine finishes or is snoozed.
     private struct SavedReminder: Codable {
         enum Phase: Codable {
-            case countdown(deadline: Date, length: TimeInterval)
+            case countdown(deadline: Date, length: TimeInterval, isSnooze: Bool?)
             case paused(remaining: TimeInterval, until: Date?)
             case due
         }
@@ -26,12 +34,86 @@ final class AppStateMachine: ObservableObject {
 
     private static let reminderKey = "savedReminder.v1"
     private var pendingRestore: SavedReminder?
+    private var isSnoozing: Bool = false
+    private var lastPublishedMenuText: String = ""
+    private var nextRepeatReminderDate: Date?
+    private var suppressedBannerForHold: Bool = false
 
     static let workGatewayDefaultsKey = "workGatewayIP"
     static let intervalMinutesDefaultsKey = "intervalMinutes"
     static let breakWindowsDefaultsKey = "breakWindows"
+    @Published var repeatReminderEnabled: Bool {
+        didSet {
+            defaults.set(repeatReminderEnabled, forKey: "repeatReminderEnabled")
+            guard state == .awaitingUser else { return }
+            if repeatReminderEnabled, activeHoldReason == nil {
+                nextRepeatReminderDate = clock().addingTimeInterval(TimeInterval(repeatReminderMinutes * 60))
+            } else if !repeatReminderEnabled {
+                nextRepeatReminderDate = nil
+            }
+            updateTimerLifecycle()
+        }
+    }
+    @Published var repeatReminderMinutes: Int {
+        didSet {
+            let clamped = max(1, min(60, repeatReminderMinutes))
+            if repeatReminderMinutes != clamped {
+                repeatReminderMinutes = clamped
+                return
+            }
+            defaults.set(clamped, forKey: "repeatReminderMinutes")
+            guard state == .awaitingUser, repeatReminderEnabled, activeHoldReason == nil, oldValue != clamped else { return }
+            let nowDate = clock()
+            let delta = TimeInterval((clamped - oldValue) * 60)
+            if let existing = nextRepeatReminderDate {
+                nextRepeatReminderDate = max(nowDate.addingTimeInterval(1), existing.addingTimeInterval(delta))
+            } else {
+                nextRepeatReminderDate = nowDate.addingTimeInterval(TimeInterval(clamped * 60))
+            }
+            updateTimerLifecycle()
+        }
+    }
+    @Published var holdDuringMeetings: Bool {
+        didSet {
+            defaults.set(holdDuringMeetings, forKey: "holdDuringMeetings")
+            if isAtWork { evaluateTick() }
+        }
+    }
+    @Published var holdDuringScreenSharing: Bool {
+        didSet {
+            defaults.set(holdDuringScreenSharing, forKey: "holdDuringScreenSharing")
+            if isAtWork { evaluateTick() }
+        }
+    }
+    @Published var holdDuringFocus: Bool {
+        didSet {
+            defaults.set(holdDuringFocus, forKey: "holdDuringFocus")
+            if isAtWork { evaluateTick() }
+        }
+    }
     @Published var snoozeMinutes: Int {
-        didSet { defaults.set(snoozeMinutes, forKey: "snoozeMinutes") }
+        didSet {
+            let clamped = max(1, min(120, snoozeMinutes))
+            if snoozeMinutes != clamped {
+                snoozeMinutes = clamped
+                return
+            }
+            defaults.set(clamped, forKey: "snoozeMinutes")
+            if state == .countdown, isSnoozing, oldValue != clamped, let deadline = targetFireDate {
+                now = clock()
+                let delta = TimeInterval((clamped - oldValue) * 60)
+                countdownLength = max(60, countdownLength + delta)
+                let adjusted = deadline.addingTimeInterval(delta)
+                targetFireDate = adjusted
+                if now >= adjusted {
+                    evaluateTick()
+                } else {
+                    saveReminder()
+                    updateTimerLifecycle()
+                    publishMenuCountdownIfNeeded()
+                }
+            }
+        }
     }
     @Published var workDays: Set<Int> {
         didSet {
@@ -51,14 +133,106 @@ final class AppStateMachine: ObservableObject {
     @Published private(set) var history: [Date] {
         didSet { defaults.set(history, forKey: "completionHistory") }
     }
+    @Published private(set) var skippedHistory: [Date] {
+        didSet { defaults.set(skippedHistory, forKey: "skippedHistory") }
+    }
     @Published private(set) var pauseEnd: Date? {
         didSet { defaults.set(pauseEnd, forKey: "pauseEnd") }
     }
+    private var pausedIndefinitely: Bool {
+        didSet { defaults.set(pausedIndefinitely, forKey: "pausedIndefinitely") }
+    }
     private var idleSince: Date?
     private let idleSeconds: () -> TimeInterval
+    private let activeHolds: () -> Set<ReminderHoldReason>
     var isIdle: Bool { idleSince != nil && state == .countdown }
 
-    func clearHistory() { history = [] }
+    var activeHoldReason: ReminderHoldReason? {
+        let reasons = activeHolds()
+        if holdDuringScreenSharing, reasons.contains(.screenSharing) { return .screenSharing }
+        if holdDuringMeetings, reasons.contains(.meeting) { return .meeting }
+        if holdDuringFocus, reasons.contains(.focusMode) { return .focusMode }
+        return nil
+    }
+
+    var isReminderHeld: Bool {
+        guard isAtWork, activeHoldReason != nil else { return false }
+        if state == .awaitingUser { return true }
+        return state == .countdown && !isReconnecting && !isIdle && remainingSeconds <= 0
+    }
+
+    func clearHistory() {
+        history = []
+        skippedHistory = []
+    }
+
+    var todayCompletedCount: Int {
+        let today = calendar.startOfDay(for: clock())
+        return history.reduce(0) { $0 + (calendar.isDate($1, inSameDayAs: today) ? 1 : 0) }
+    }
+
+    var completionRatePercentage: Int? {
+        let total = history.count + skippedHistory.count
+        guard total > 0 else { return nil }
+        return Int((Double(history.count) / Double(total) * 100.0).rounded())
+    }
+
+    var currentStreak: Int {
+        let completedDays = Set(history.map { calendar.startOfDay(for: $0) })
+        guard !completedDays.isEmpty else { return 0 }
+        let today = calendar.startOfDay(for: clock())
+        var streak = 0
+        var day = today
+        for offset in 0..<3650 {
+            if completedDays.contains(day) {
+                streak += 1
+            } else if offset > 0 && schedule.isWorkingDay(day) {
+                break
+            }
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
+            day = calendar.startOfDay(for: previous)
+        }
+        return streak
+    }
+
+    var longestStreak: Int {
+        let completedDays = Set(history.map { calendar.startOfDay(for: $0) })
+        guard let earliest = completedDays.min() else { return 0 }
+        let today = calendar.startOfDay(for: clock())
+        var best = 0
+        var run = 0
+        var day = earliest
+        var steps = 0
+        while day <= today && steps < 3650 {
+            steps += 1
+            if completedDays.contains(day) {
+                run += 1
+                if run > best { best = run }
+            } else if schedule.isWorkingDay(day) {
+                run = 0
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = calendar.startOfDay(for: next)
+        }
+        return best
+    }
+
+    func recentActivity(days: Int = 14) -> [DailyStretchSummary] {
+        let count = max(1, days)
+        let today = calendar.startOfDay(for: clock())
+        let completedByDay = Dictionary(grouping: history) { calendar.startOfDay(for: $0) }
+        let skippedByDay = Dictionary(grouping: skippedHistory) { calendar.startOfDay(for: $0) }
+        return (0..<count).reversed().compactMap { offset in
+            guard let rawDay = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
+            let day = calendar.startOfDay(for: rawDay)
+            return DailyStretchSummary(
+                day: day,
+                completed: completedByDay[day]?.count ?? 0,
+                skipped: skippedByDay[day]?.count ?? 0,
+                isWorkDay: schedule.isWorkingDay(day)
+            )
+        }
+    }
 
     var dailyHistory: [(day: Date, count: Int)] {
         let grouped = Dictionary(grouping: history) { calendar.startOfDay(for: $0) }
@@ -67,7 +241,7 @@ final class AppStateMachine: ObservableObject {
 
     @Published private(set) var state: AppWorkflowState = .offWork
     @Published private(set) var targetFireDate: Date?
-    @Published private(set) var now: Date = Date()
+    private(set) var now: Date = Date()
     var isPaused: Bool { state == .paused }
     private var previousState: AppWorkflowState = .offWork
     private var previousPauseEnd: Date?
@@ -89,8 +263,19 @@ final class AppStateMachine: ObservableObject {
         }
     }
 
+    @Published private(set) var requiredMACs: [String: String] {
+        didSet {
+            defaults.set(requiredMACs, forKey: "gatewayMACs")
+            evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP, allowReconnection: false)
+        }
+    }
+
     func restrictToCurrentInterface(_ gateway: String, enabled: Bool) {
         requiredInterfaces[gateway] = enabled ? networkMonitor.interfaceName : nil
+    }
+
+    func restrictToCurrentMAC(_ gateway: String, enabled: Bool) {
+        requiredMACs[gateway] = enabled ? networkMonitor.gatewayMAC.flatMap(NetworkMonitor.normalizeMAC) : nil
     }
 
     @Published private(set) var gateways: [String] {
@@ -111,6 +296,7 @@ final class AppStateMachine: ObservableObject {
     func removeGateway(_ value: String) {
         gateways.removeAll { $0 == value }
         requiredInterfaces[value] = nil
+        requiredMACs[value] = nil
     }
 
     @Published var intervalMinutes: Int {
@@ -121,8 +307,19 @@ final class AppStateMachine: ObservableObject {
                 return
             }
             defaults.set(clamped, forKey: Self.intervalMinutesDefaultsKey)
-            if state == .countdown, oldValue != clamped {
-                startCountdown(durationSeconds: TimeInterval(clamped * 60))
+            if state == .countdown, !isSnoozing, oldValue != clamped, let deadline = targetFireDate {
+                now = clock()
+                let delta = TimeInterval((clamped - oldValue) * 60)
+                countdownLength = max(60, countdownLength + delta)
+                let adjusted = deadline.addingTimeInterval(delta)
+                targetFireDate = adjusted
+                if now >= adjusted {
+                    evaluateTick()
+                } else {
+                    saveReminder()
+                    updateTimerLifecycle()
+                    publishMenuCountdownIfNeeded()
+                }
             }
         }
     }
@@ -153,7 +350,6 @@ final class AppStateMachine: ObservableObject {
     private var lastCountdownCheck: Date?
     private var tickTimer: Timer?
     private var pausedRemainingSeconds: TimeInterval?
-    private var isManualOffWorkSession: Bool = false
     private var lastKnownGateway: String?
     private var liveTimersEnabled: Bool = true
     private var cancellables = Set<AnyCancellable>()
@@ -168,6 +364,7 @@ final class AppStateMachine: ObservableObject {
         idleSeconds: @escaping () -> TimeInterval = {
             CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .init(rawValue: ~UInt32(0))!)
         },
+        activeHolds: (() -> Set<ReminderHoldReason>)? = nil,
         clock: @escaping () -> Date = { Date() }
     ) {
         self.routineStore = routineStore
@@ -177,13 +374,22 @@ final class AppStateMachine: ObservableObject {
         self.calendar = calendar
         self.clock = clock
         self.idleSeconds = idleSeconds
+        self.activeHolds = activeHolds ?? (enableLiveTimers ? { SystemActivityDetector.shared.activeReasons() } : { [] })
         let snooze = defaults.integer(forKey: "snoozeMinutes")
         snoozeMinutes = (1...120).contains(snooze) ? snooze : 10
+        let repeatMins = defaults.integer(forKey: "repeatReminderMinutes")
+        repeatReminderMinutes = (1...60).contains(repeatMins) ? repeatMins : 10
+        repeatReminderEnabled = defaults.bool(forKey: "repeatReminderEnabled")
+        holdDuringMeetings = defaults.object(forKey: "holdDuringMeetings") as? Bool ?? true
+        holdDuringScreenSharing = defaults.object(forKey: "holdDuringScreenSharing") as? Bool ?? true
+        holdDuringFocus = defaults.object(forKey: "holdDuringFocus") as? Bool ?? true
         workDays = Set(defaults.array(forKey: "workDays") as? [Int] ?? Array(1...7))
         idleEnabled = defaults.bool(forKey: "idleEnabled")
         recordHistory = defaults.bool(forKey: "recordHistory")
         history = defaults.array(forKey: "completionHistory") as? [Date] ?? []
+        skippedHistory = defaults.array(forKey: "skippedHistory") as? [Date] ?? []
         pauseEnd = defaults.object(forKey: "pauseEnd") as? Date
+        pausedIndefinitely = defaults.bool(forKey: "pausedIndefinitely")
 
         let storedGateway = defaults.string(forKey: Self.workGatewayDefaultsKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -198,6 +404,7 @@ final class AppStateMachine: ObservableObject {
         }
 
         requiredInterfaces = defaults.dictionary(forKey: "gatewayInterfaces") as? [String: String] ?? [:]
+        requiredMACs = defaults.dictionary(forKey: "gatewayMACs") as? [String: String] ?? [:]
         gateways = defaults.stringArray(forKey: "workGateways") ?? (storedGateway.isEmpty ? [] : [storedGateway])
         self.intervalMinutes = storedInterval > 0 ? min(240, storedInterval) : 60
         self.now = clock()
@@ -223,17 +430,24 @@ final class AppStateMachine: ObservableObject {
 
     @Published private(set) var countdownLength: TimeInterval = 3600
 
-    func extendCountdown() {
+    func extendCountdown(minutes: Int = 10) {
         guard state == .countdown, let deadline = targetFireDate else { return }
-        countdownLength += 600
-        targetFireDate = deadline.addingTimeInterval(600)
+        let added = TimeInterval(max(1, min(120, minutes)) * 60)
+        countdownLength += added
+        targetFireDate = deadline.addingTimeInterval(added)
         saveReminder()
+        updateTimerLifecycle()
+        publishMenuCountdownIfNeeded()
     }
 
     var remainingSeconds: TimeInterval {
+        remainingSeconds(at: now)
+    }
+
+    func remainingSeconds(at referenceDate: Date) -> TimeInterval {
         if isPaused { return pausedRemainingSeconds ?? TimeInterval(intervalMinutes * 60) }
         guard state == .countdown, let targetFireDate else { return 0 }
-        return max(0, targetFireDate.timeIntervalSince(now))
+        return max(0, targetFireDate.timeIntervalSince(referenceDate))
     }
 
     // MARK: - Break Schedule Helpers
@@ -242,11 +456,11 @@ final class AppStateMachine: ObservableObject {
         let nextIndex = breakWindows.count + 1
         let window = BreakWindow(
             name: breakWindows.isEmpty ? "Lunch Break" : "Break \(nextIndex)",
-            isEnabled: true,
-            startHour: breakWindows.isEmpty ? 12 : 18,
+            isEnabled: false,
+            startHour: breakWindows.isEmpty ? 12 : 15,
             startMinute: breakWindows.isEmpty ? 30 : 0,
-            endHour: breakWindows.isEmpty ? 13 : 9,
-            endMinute: breakWindows.isEmpty ? 30 : 0
+            endHour: breakWindows.isEmpty ? 13 : 15,
+            endMinute: breakWindows.isEmpty ? 30 : 30
         )
         breakWindows.append(window)
     }
@@ -263,7 +477,29 @@ final class AppStateMachine: ObservableObject {
     func useCurrentGatewayAsWorkIP() {
         networkMonitor.refreshNow()
         if let gateway = networkMonitor.currentGatewayIP, !gateway.isEmpty {
-            addGateway(gateway)
+            let trimmed = gateway.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let mac = networkMonitor.gatewayMAC.flatMap(NetworkMonitor.normalizeMAC) {
+                requiredMACs[trimmed] = mac
+            }
+            addGateway(trimmed)
+        }
+    }
+
+    var canSnooze: Bool {
+        guard isAtWork else { return false }
+        switch state {
+        case .awaitingUser:
+            return true
+        case .countdown:
+            return isReminderHeld
+        case .inSession:
+            if previousState == .awaitingUser { return true }
+            if previousState == .countdown, let previousDeadline, previousDeadline <= clock() {
+                return true
+            }
+            return false
+        default:
+            return false
         }
     }
 
@@ -277,7 +513,8 @@ final class AppStateMachine: ObservableObject {
         previousDeadline = targetFireDate
         sessionRoutine = routineStore.activeRoutine
         targetFireDate = nil
-        isManualOffWorkSession = !isAtWork
+        nextRepeatReminderDate = nil
+        suppressedBannerForHold = false
         currentExerciseIndex = 0
         notificationManager.clearReminderNotifications()
         state = .inSession
@@ -285,28 +522,88 @@ final class AppStateMachine: ObservableObject {
         onPresentSessionWindow?()
     }
 
-    func snooze() {
-        guard isAtWork, state == .awaitingUser || state == .inSession else { return }
+    func snooze(minutes: Int? = nil) {
+        guard canSnooze else { return }
+        let duration = max(1, min(120, minutes ?? snoozeMinutes))
         if state == .inSession { onCloseSessionWindow?() }
-        startCountdown(durationSeconds: TimeInterval(snoozeMinutes * 60))
+        startCountdown(durationSeconds: TimeInterval(duration * 60), isSnooze: true)
+    }
+
+    func skip() {
+        guard canSnooze else { return }
+        if recordHistory { skippedHistory = Array((skippedHistory + [clock()]).suffix(1000)) }
+        if state == .inSession { onCloseSessionWindow?() }
+        startCountdown(durationSeconds: TimeInterval(intervalMinutes * 60), isSnooze: false)
+    }
+
+    func cancelSessionEarly() {
+        guard state == .inSession else { return }
+        onCloseSessionWindow?()
+        handleSessionWindowClosedEarly()
     }
 
     func pause(minutes: Int? = nil, untilTomorrow: Bool = false) {
-        guard state == .countdown || state == .awaitingUser else { return }
+        guard state == .countdown || state == .awaitingUser || state == .paused else { return }
         now = clock()
-        pauseEnd = untilTomorrow ? calendar.dateInterval(of: .day, for: now)?.end
-            : minutes.map { now.addingTimeInterval(Double($0) * 60) }
+        let newPauseEnd = untilTomorrow ? calendar.dateInterval(of: .day, for: now)?.end
+            : minutes.map { now.addingTimeInterval(Double(max(1, min(1440, $0))) * 60) }
+        if state == .paused {
+            pauseEnd = newPauseEnd
+            pausedIndefinitely = (newPauseEnd == nil)
+            saveReminder()
+            updateTimerLifecycle()
+            return
+        }
+        pauseEnd = newPauseEnd
         togglePause()
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        togglePause()
+    }
+
+    func perform(
+        _ command: AutomationCommand,
+        onSetFocusHold: ((Bool) -> Void)? = nil,
+        onOpenSettings: (() -> Void)? = nil
+    ) {
+        switch command {
+        case .start:
+            startSessionNow()
+        case let .snooze(minutes):
+            snooze(minutes: minutes)
+        case .skip:
+            skip()
+        case let .extend(minutes):
+            extendCountdown(minutes: minutes)
+        case let .pause(minutes, untilTomorrow):
+            pause(minutes: minutes, untilTomorrow: untilTomorrow)
+        case .resume:
+            resume()
+        case .togglePause:
+            togglePause()
+        case let .setFocusHold(held):
+            onSetFocusHold?(held)
+            if isAtWork { evaluateTick() }
+        case .openSettings:
+            onOpenSettings?()
+        }
     }
 
     func togglePause() {
         guard isAtWork else { return }
         if isPaused {
             pauseEnd = nil
+            pausedIndefinitely = false
             startCountdown(durationSeconds: pausedRemainingSeconds ?? TimeInterval(intervalMinutes * 60))
         } else if state == .countdown || state == .awaitingUser {
             now = clock()
             pausedRemainingSeconds = state == .countdown ? max(1, remainingSeconds) : TimeInterval(intervalMinutes * 60)
+            pausedIndefinitely = (pauseEnd == nil)
+            isSnoozing = false
+            nextRepeatReminderDate = nil
+            suppressedBannerForHold = false
             targetFireDate = nil
             notificationManager.clearReminderNotifications()
             state = .paused
@@ -335,7 +632,6 @@ final class AppStateMachine: ObservableObject {
     /// Restore the previous reminder deadline, pause or due state.
     func handleSessionWindowClosedEarly() {
         guard state == .inSession else { return }
-        isManualOffWorkSession = false
         guard isAtWork else { transitionToOffWork(); return }
         switch previousState {
         case .paused:
@@ -349,7 +645,12 @@ final class AppStateMachine: ObservableObject {
             targetFireDate = previousDeadline
             evaluateTick()
         case .offWork:
-            startCountdown(durationSeconds: TimeInterval(intervalMinutes * 60))
+            if pauseEnd != nil || pausedIndefinitely {
+                state = .paused
+                saveReminder()
+            } else {
+                startCountdown(durationSeconds: TimeInterval(intervalMinutes * 60))
+            }
         default:
             state = .awaitingUser
         }
@@ -366,6 +667,10 @@ final class AppStateMachine: ObservableObject {
     /// Safe across Mac sleep/wake cycles.
     func evaluateTick() {
         now = clock()
+        defer {
+            publishMenuCountdownIfNeeded()
+            if liveTimersEnabled { updateTimerLifecycle() }
+        }
 
         // Check if we just entered or exited a scheduled break window while on the work network.
         if isReconnecting {
@@ -375,13 +680,43 @@ final class AppStateMachine: ObservableObject {
             evaluateNetworkStatus(currentGateway: lastKnownGateway, updateTimestamp: false)
         }
 
-        guard state == .countdown, isAtWork, !isReconnecting, let targetFireDate else { return }
+        guard (state == .countdown || state == .awaitingUser), isAtWork, !isReconnecting else { return }
         let lastCheck = lastCountdownCheck
         lastCountdownCheck = now
         if let lastCheck, schedule.crossedTimeOff(from: lastCheck, to: now) {
             startCountdown(durationSeconds: TimeInterval(intervalMinutes * 60))
             return
         }
+
+        if state == .awaitingUser {
+            if activeHoldReason != nil {
+                if !suppressedBannerForHold {
+                    suppressedBannerForHold = true
+                    nextRepeatReminderDate = nil
+                    notificationManager.clearReminderNotifications()
+                }
+                return
+            }
+            if suppressedBannerForHold {
+                suppressedBannerForHold = false
+                nextRepeatReminderDate = repeatReminderEnabled
+                    ? now.addingTimeInterval(TimeInterval(repeatReminderMinutes * 60))
+                    : nil
+                notificationManager.sendReminderNotification(duration: routine.durationLabel)
+                return
+            }
+            if repeatReminderEnabled, let repeatAt = nextRepeatReminderDate, now >= repeatAt {
+                if idleEnabled && idleSeconds() >= 300 {
+                    nextRepeatReminderDate = now.addingTimeInterval(60)
+                    return
+                }
+                nextRepeatReminderDate = now.addingTimeInterval(TimeInterval(repeatReminderMinutes * 60))
+                notificationManager.sendReminderNotification(duration: routine.durationLabel)
+            }
+            return
+        }
+
+        guard let targetFireDate else { return }
         if idleEnabled {
             let idle = idleSeconds()
             if idle >= 300 {
@@ -402,6 +737,7 @@ final class AppStateMachine: ObservableObject {
                 evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP)
                 guard state == .countdown, isAtWork, !isReconnecting else { return }
             }
+            guard activeHoldReason == nil else { return }
             transitionToAwaitingUser()
         }
     }
@@ -417,9 +753,15 @@ final class AppStateMachine: ObservableObject {
 
         let detected = currentGateway?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let interfaceMatches = requiredInterfaces[detected].map { $0 == networkMonitor.interfaceName } ?? true
-        let confirmed = gateways.contains(detected) && interfaceMatches
-        let uncertain = detected.isEmpty || GatewayRoute.isTunnel(networkMonitor.interfaceName)
-        // Keep the original deadline and session through a brief route change.
+        let expectedMAC = requiredMACs[detected].flatMap(NetworkMonitor.normalizeMAC)
+        let actualMAC = networkMonitor.gatewayMAC.flatMap(NetworkMonitor.normalizeMAC)
+        let macMatches = expectedMAC.map { actualMAC == $0 } ?? true
+        let macPending = expectedMAC != nil && actualMAC == nil
+        let confirmed = gateways.contains(detected) && interfaceMatches && macMatches
+        let uncertain = detected.isEmpty
+            || GatewayRoute.isTunnel(networkMonitor.interfaceName)
+            || (gateways.contains(detected) && interfaceMatches && macPending)
+        // Keep the original deadline and session through a brief route change or pending ARP lookup.
         // Repeated path events must never extend the initial grace period.
         if !confirmed, isOnWorkNetwork, allowReconnection, uncertain {
             if reconnectUntil == nil { reconnectUntil = now.addingTimeInterval(Self.reconnectionGrace) }
@@ -444,9 +786,9 @@ final class AppStateMachine: ObservableObject {
         }
         if isAtWork != effectiveAtWork { isAtWork = effectiveAtWork }
 
-        // DHCP can still be resolving at login. Wait for a known route before
+        // DHCP and ARP can still be resolving at login. Wait for a known route before
         // deciding if the saved reminder belongs to this work period.
-        if pendingRestore != nil, !detected.isEmpty, !effectiveAtWork {
+        if pendingRestore != nil, !detected.isEmpty, !uncertain, !effectiveAtWork {
             forgetReminder()
         }
         if effectiveAtWork {
@@ -457,8 +799,7 @@ final class AppStateMachine: ObservableObject {
                     return
                 }
             }
-            isManualOffWorkSession = false
-            if state == .offWork && pauseEnd != nil {
+            if state == .offWork && (pauseEnd != nil || pausedIndefinitely) {
                 state = .paused
                 saveReminder()
                 updateTimerLifecycle()
@@ -469,21 +810,22 @@ final class AppStateMachine: ObservableObject {
                 updateTimerLifecycle()
             }
         } else {
-            if state == .inSession && isManualOffWorkSession {
+            if state == .inSession {
+                forgetReminder()
+                previousState = .offWork
+                previousPauseEnd = nil
+                previousDeadline = nil
                 updateTimerLifecycle()
                 return
-            }
-            if state == .inSession {
-                onCloseSessionWindow?()
             }
             transitionToOffWork()
         }
     }
 
     private func completeFullSession() {
-        isManualOffWorkSession = false
         if recordHistory { history = Array((history + [clock()]).suffix(1000)) }
         pauseEnd = nil
+        pausedIndefinitely = false
         onCloseSessionWindow?()
         currentExerciseIndex = 0
         if isAtWork {
@@ -504,7 +846,7 @@ final class AppStateMachine: ObservableObject {
         switch state {
         case .countdown:
             guard let targetFireDate else { return }
-            phase = .countdown(deadline: targetFireDate, length: countdownLength)
+            phase = .countdown(deadline: targetFireDate, length: countdownLength, isSnooze: isSnoozing)
         case .paused:
             phase = .paused(remaining: remainingSeconds, until: pauseEnd)
         case .awaitingUser:
@@ -521,39 +863,52 @@ final class AppStateMachine: ObservableObject {
 
     private func restore(_ saved: SavedReminder) {
         switch saved.phase {
-        case let .countdown(deadline, length):
-            restoreCountdown(deadline: deadline, length: length)
+        case let .countdown(deadline, length, isSnooze):
+            restoreCountdown(deadline: deadline, length: length, isSnooze: isSnooze ?? false)
         case let .paused(remaining, until):
             if let until, until <= now {
-                restoreCountdown(deadline: until.addingTimeInterval(remaining), length: remaining)
+                restoreCountdown(deadline: until.addingTimeInterval(remaining), length: remaining, isSnooze: false)
             } else {
                 pauseEnd = until
+                pausedIndefinitely = (until == nil)
                 pausedRemainingSeconds = remaining
                 state = .paused
                 saveReminder()
                 updateTimerLifecycle()
             }
         case .due:
+            lastCountdownCheck = now
+            suppressedBannerForHold = false
+            nextRepeatReminderDate = repeatReminderEnabled
+                ? now.addingTimeInterval(TimeInterval(repeatReminderMinutes * 60))
+                : nil
             state = .awaitingUser
             saveReminder()
             updateTimerLifecycle()
         }
     }
 
-    private func restoreCountdown(deadline: Date, length: TimeInterval) {
+    private func restoreCountdown(deadline: Date, length: TimeInterval, isSnooze: Bool) {
         targetFireDate = deadline
         countdownLength = length
+        isSnoozing = isSnooze
+        nextRepeatReminderDate = nil
+        suppressedBannerForHold = false
         lastCountdownCheck = now
         state = .countdown
         saveReminder()
         updateTimerLifecycle()
     }
 
-    private func startCountdown(durationSeconds: TimeInterval) {
+    private func startCountdown(durationSeconds: TimeInterval, isSnooze: Bool = false) {
         now = clock()
         idleSince = nil
         pauseEnd = nil
+        pausedIndefinitely = false
         pausedRemainingSeconds = nil
+        isSnoozing = isSnooze
+        nextRepeatReminderDate = nil
+        suppressedBannerForHold = false
         state = .countdown
         notificationManager.clearReminderNotifications()
         lastCountdownCheck = now
@@ -566,6 +921,12 @@ final class AppStateMachine: ObservableObject {
     private func transitionToAwaitingUser() {
         guard state != .awaitingUser else { return }
         targetFireDate = nil
+        isSnoozing = false
+        suppressedBannerForHold = false
+        lastCountdownCheck = now
+        nextRepeatReminderDate = repeatReminderEnabled
+            ? now.addingTimeInterval(TimeInterval(repeatReminderMinutes * 60))
+            : nil
         state = .awaitingUser
         saveReminder()
 
@@ -578,27 +939,84 @@ final class AppStateMachine: ObservableObject {
         forgetReminder()
         targetFireDate = nil
         pausedRemainingSeconds = nil
+        isSnoozing = false
+        nextRepeatReminderDate = nil
+        suppressedBannerForHold = false
         notificationManager.clearReminderNotifications()
         state = .offWork
         updateTimerLifecycle()
     }
 
+    private func publishMenuCountdownIfNeeded() {
+        let text = menuBarCountdownText
+        if text != lastPublishedMenuText {
+            lastPublishedMenuText = text
+            objectWillChange.send()
+        }
+    }
+
     private func updateTimerLifecycle() {
-        guard liveTimersEnabled else { return }
-        let needsTick = (state == .countdown && isAtWork) || isReconnecting
-        if needsTick, tickTimer?.timeInterval == 1, tickTimer?.isValid == true { return }
         stopTickTimer()
-        guard isOnWorkNetwork else { return }
+        lastPublishedMenuText = menuBarCountdownText
+        guard liveTimersEnabled, isOnWorkNetwork else { return }
         let fireDate: Date
-        if needsTick {
-            fireDate = now.addingTimeInterval(1)
+        let tolerance: TimeInterval
+        if isReconnecting {
+            fireDate = now.addingTimeInterval(1.0)
+            tolerance = 0.15
+        } else if state == .countdown && isAtWork {
+            let rem = remainingSeconds
+            var delay: TimeInterval
+            if rem <= 0 && activeHoldReason != nil {
+                delay = 5.0
+                tolerance = 1.0
+            } else if rem <= 60 {
+                delay = min(1.0, max(0.05, rem))
+                tolerance = 0.1
+            } else {
+                let mins = Int(ceil(rem / 60.0))
+                let nextThreshold = Double((mins - 1) * 60)
+                delay = rem - nextThreshold + 0.05
+                if idleEnabled {
+                    if idleSince != nil {
+                        delay = min(delay, 2.0)
+                    } else {
+                        let idle = idleSeconds()
+                        delay = min(delay, idle >= 300 ? 0.1 : max(1.0, 300.0 - idle + 0.1))
+                    }
+                }
+                tolerance = delay >= 10 ? 0.5 : 0.15
+            }
+            var candidate = now.addingTimeInterval(delay)
+            if let nextChange = schedule.nextChange(after: now, pauseEnd: pauseEnd), nextChange < candidate {
+                candidate = nextChange
+            }
+            fireDate = candidate
+        } else if state == .awaitingUser && isAtWork {
+            var candidates: [Date] = []
+            if let nextChange = schedule.nextChange(after: now, pauseEnd: pauseEnd) {
+                candidates.append(nextChange)
+            }
+            if activeHoldReason != nil {
+                candidates.append(now.addingTimeInterval(5.0))
+                tolerance = 1.0
+            } else {
+                if repeatReminderEnabled, let repeatAt = nextRepeatReminderDate {
+                    candidates.append(max(now.addingTimeInterval(0.5), repeatAt))
+                }
+                tolerance = 0.5
+            }
+            guard let earliest = candidates.min() else { return }
+            fireDate = earliest
         } else {
             guard let next = schedule.nextChange(after: now, pauseEnd: pauseEnd) else { return }
             fireDate = next
+            tolerance = 0.5
         }
-        let timer = Timer(fire: fireDate, interval: needsTick ? 1 : 0, repeats: needsTick) { [weak self] _ in
+        let timer = Timer(fire: fireDate, interval: 0, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.evaluateTick() }
         }
+        timer.tolerance = tolerance
         RunLoop.main.add(timer, forMode: .common)
         tickTimer = timer
     }
@@ -625,6 +1043,13 @@ final class AppStateMachine: ObservableObject {
 
         guard enableLiveTimers else { return }
 
+        SystemActivityDetector.shared.changePublisher
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in
+                self?.evaluateTick()
+            }
+            .store(in: &cancellables)
+
         NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.didWakeNotification)
             .receive(on: RunLoop.main)
@@ -641,6 +1066,7 @@ final class AppStateMachine: ObservableObject {
 extension AppStateMachine {
     var statusTitle: String {
         if isReconnecting && state == .countdown { return "Checking work network" }
+        if isReminderHeld { return "Reminder held" }
         if isIdle { return "Away from keyboard" }
         if state == .offWork && isOnWorkNetwork && !isOnScheduledBreak { return "Day off" }
         if isOnScheduledBreak && state != .inSession {
@@ -664,6 +1090,7 @@ extension AppStateMachine {
 
     var statusSubtitle: String {
         if isReconnecting && state == .countdown { return "Reminders will wait for your work network." }
+        if isReminderHeld, let reason = activeHoldReason { return "\(reason.rawValue) · will remind when free" }
         if isIdle { return "Countdown restarts when you return." }
         if isPaused, let end = pauseEnd { return "Resumes " + end.formatted(date: .abbreviated, time: .shortened) }
         if state == .offWork && isOnWorkNetwork && !isOnScheduledBreak { return "Reminders are off today." }
@@ -693,6 +1120,9 @@ extension AppStateMachine {
     }
 
     var menuBarIconName: String {
+        if isReminderHeld {
+            return "bell.slash.fill"
+        }
         if isOnScheduledBreak && state != .inSession {
             return "cup.and.saucer.fill"
         }
@@ -713,6 +1143,7 @@ extension AppStateMachine {
 
     var menuBarCountdownText: String {
         if isReconnecting && state == .countdown && remainingSeconds == 0 { return "…" }
+        if isReminderHeld { return "Held" }
         if isIdle { return "Idle" }
         if isOnScheduledBreak && state != .inSession {
             return "Break"
@@ -740,14 +1171,18 @@ extension AppStateMachine {
         }
     }
 
-    var formattedDetailedRemaining: String {
-        let totalSeconds = Int(ceil(remainingSeconds))
+    static func formatDetailedRemaining(_ seconds: TimeInterval) -> String {
+        let totalSeconds = Int(ceil(seconds))
         let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
+        let secs = totalSeconds % 60
         if minutes > 0 {
-            return String(format: "%dm %02ds", minutes, seconds)
+            return String(format: "%dm %02ds", minutes, secs)
         }
-        return "\(seconds)s"
+        return "\(secs)s"
+    }
+
+    var formattedDetailedRemaining: String {
+        Self.formatDetailedRemaining(remainingSeconds)
     }
 
     var currentExercise: Exercise? {

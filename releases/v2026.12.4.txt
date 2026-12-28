@@ -1,0 +1,21 @@
+DevStretch 2026.12.4 improves work-network detection, adds smarter reminder controls, introduces a History tab with streaks and charts, and adds Shortcuts and URL automation.
+
+New features:
+- Router MAC matching: Choosing Use Current Network now pins your router's hardware (MAC) address alongside its IP (with no extra permissions), so a home router sharing a common address like 192.168.1.1 no longer counts as work. MAC locks can be toggled per gateway in Settings → General → Advanced.
+- Hold reminders when busy: Reminders can now wait silently during meetings (camera or microphone active), screen sharing or display mirroring, and Focus / Do Not Disturb modes, then deliver once you are free.
+- Repeat unanswered reminders: Optionally re-send due reminder banners every 1–60 minutes in Settings → Schedule.
+- Skip action: Skip a due reminder from the notification banner, menu bar, session window, or automation to record a skip and start a fresh interval.
+- History streaks & charts: A new Settings → History tab tracks workday-aware current and longest streaks, completion rate, skipped sessions, and a 14-day activity chart.
+- Customizable global shortcut: Record your own shortcut (or reset to Control-Option-Command-S) in Settings → General.
+- Shortcuts & URL automation: Control DevStretch via Apple Shortcuts actions, a macOS Focus Filter, or devstretch:// URLs (start, snooze, skip, extend, pause, resume, focus, settings).
+
+Fixes & improvements:
+- Overnight sleep or shutdown gaps (6+ hours) now start a fresh countdown in the morning instead of immediately firing yesterday's reminder.
+- Scheduled breaks and network drops no longer close an exercise window that is already in progress.
+- Starting a stretch early now shows Not Now instead of Snooze so your existing countdown is never shortened.
+- Changing the reminder or snooze interval adjusts the current deadline without discarding elapsed time.
+- "Pause until resumed" now persists across breaks, leaving work, and restarts, matching timed pauses.
+- Newly added break windows default to disabled daytime hours, routine customizations preserve future exercise and cue updates, and background timer wakeups and UI redraws are significantly reduced.
+
+Already using DevStretch? Choose Check for Updates… in the menu bar.
+Installing for the first time? Open DevStretch-v2026.12.4.dmg, drag DevStretch into Applications, eject the disk image, and launch the app from Applications. Requires macOS 14 or later on Apple Silicon or Intel.

@@ -1,16 +1,18 @@
 import AppKit
+import Charts
 import SwiftUI
 import UserNotifications
 
 final class SettingsNavigation: ObservableObject {
     enum Page: String, CaseIterable {
-        case general = "General", schedule = "Schedule", routine = "Routine", appearance = "Appearance", updates = "Updates"
+        case general = "General", schedule = "Schedule", routine = "Routine", history = "History", appearance = "Appearance", updates = "Updates"
 
         var icon: String {
             switch self {
             case .general: "gearshape"
             case .schedule: "calendar"
             case .routine: "figure.mind.and.body"
+            case .history: "chart.bar.xaxis"
             case .appearance: "paintbrush"
             case .updates: "arrow.down.circle"
             }
@@ -27,17 +29,90 @@ struct SettingsView: View {
     @ObservedObject var launchAtLoginManager: LaunchAtLoginManager
     var onClose: (() -> Void)? = nil
 
+    @ObservedObject private var shortcut = StretchShortcut.shared
+    @ObservedObject private var updates = UpdateManager.shared
+    @AppStorage("exerciseChimes") private var exerciseChimes = true
+    @AppStorage("autoStartExerciseTimer") private var autoStartExerciseTimer = true
+    @AppStorage("autoAdvance") private var autoAdvance = false
+    @AppStorage("animationVisualStyle") private var animationVisualStyle = AnimationVisualStyle.anatomicalAtlas.rawValue
+    @AppStorage("reduceMotion") private var reduceMotion = false
+    @AppStorage("showCountdown") private var showCountdown = true
     @State private var saved = false
     @State private var hideFeedback: Task<Void, Never>?
+
+    private struct SettingsSnapshot: Equatable {
+        let snoozeMinutes: Int
+        let repeatReminderEnabled: Bool
+        let repeatReminderMinutes: Int
+        let holdDuringMeetings: Bool
+        let holdDuringScreenSharing: Bool
+        let holdDuringFocus: Bool
+        let workDays: Set<Int>
+        let idleEnabled: Bool
+        let recordHistory: Bool
+        let gateways: [String]
+        let requiredInterfaces: [String: String]
+        let requiredMACs: [String: String]
+        let intervalMinutes: Int
+        let breakWindows: [BreakWindow]
+        let routine: RoutineDocument
+        let disabledExercises: Set<String>
+        let launchAtLogin: Bool
+        let shortcutEnabled: Bool
+        let shortcutCombo: HotKeyCombo
+        let exerciseChimes: Bool
+        let autoStartExerciseTimer: Bool
+        let autoAdvance: Bool
+        let animationVisualStyle: String
+        let reduceMotion: Bool
+        let showCountdown: Bool
+        let autoCheckUpdates: Bool?
+        let updateCheckInterval: TimeInterval?
+        let autoDownloadUpdates: Bool?
+    }
+
+    private var settingsSnapshot: SettingsSnapshot {
+        SettingsSnapshot(
+            snoozeMinutes: stateMachine.snoozeMinutes,
+            repeatReminderEnabled: stateMachine.repeatReminderEnabled,
+            repeatReminderMinutes: stateMachine.repeatReminderMinutes,
+            holdDuringMeetings: stateMachine.holdDuringMeetings,
+            holdDuringScreenSharing: stateMachine.holdDuringScreenSharing,
+            holdDuringFocus: stateMachine.holdDuringFocus,
+            workDays: stateMachine.workDays,
+            idleEnabled: stateMachine.idleEnabled,
+            recordHistory: stateMachine.recordHistory,
+            gateways: stateMachine.gateways,
+            requiredInterfaces: stateMachine.requiredInterfaces,
+            requiredMACs: stateMachine.requiredMACs,
+            intervalMinutes: stateMachine.intervalMinutes,
+            breakWindows: stateMachine.breakWindows,
+            routine: stateMachine.routineStore.routine,
+            disabledExercises: stateMachine.routineStore.disabled,
+            launchAtLogin: launchAtLoginManager.isEnabled,
+            shortcutEnabled: shortcut.enabled,
+            shortcutCombo: shortcut.combo,
+            exerciseChimes: exerciseChimes,
+            autoStartExerciseTimer: autoStartExerciseTimer,
+            autoAdvance: autoAdvance,
+            animationVisualStyle: animationVisualStyle,
+            reduceMotion: reduceMotion,
+            showCountdown: showCountdown,
+            autoCheckUpdates: updates.updater?.automaticallyChecksForUpdates,
+            updateCheckInterval: updates.updater?.updateCheckInterval,
+            autoDownloadUpdates: updates.updater?.automaticallyDownloadsUpdates
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             switch navigation.page {
             case .general:
-                GeneralSettings(stateMachine: stateMachine, networkMonitor: networkMonitor,
+                GeneralSettings(navigation: navigation, stateMachine: stateMachine, networkMonitor: networkMonitor,
                                 notificationManager: notificationManager, launchAtLoginManager: launchAtLoginManager)
             case .schedule: ScheduleSettings(stateMachine: stateMachine)
             case .routine: RoutineSettings(store: stateMachine.routineStore)
+            case .history: HistorySettings(stateMachine: stateMachine)
             case .appearance: AppearanceSettings()
             case .updates: UpdateSettings(inSession: stateMachine.state == .inSession)
             }
@@ -53,7 +128,7 @@ struct SettingsView: View {
             .padding(.vertical, 10)
         }
         .frame(width: 580, height: 580)
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: UserDefaults.standard)) { _ in
+        .onChange(of: settingsSnapshot) { _, _ in
             hideFeedback?.cancel()
             saved = true
             hideFeedback = Task {
@@ -69,22 +144,36 @@ struct SettingsView: View {
 }
 
 private struct GeneralSettings: View {
+    @ObservedObject var navigation: SettingsNavigation
     @ObservedObject var stateMachine: AppStateMachine
     @ObservedObject var networkMonitor: NetworkMonitor
     @ObservedObject var notificationManager: NotificationManager
     @ObservedObject var launchAtLoginManager: LaunchAtLoginManager
     @State private var address = ""
     @ObservedObject private var shortcut = StretchShortcut.shared
-    @State private var clearHistory = false
+    @State private var recorderError: String?
 
     var body: some View {
         Form {
             Section {
                 startupSection
-                Toggle("Start or show a stretch with ⌃⌥⌘S", isOn: Binding(
-                    get: { shortcut.enabled }, set: { shortcut.configure($0) }
-                ))
-                if let error = shortcut.error { Text(error).foregroundStyle(.orange) }
+                HStack {
+                    Toggle("Global shortcut", isOn: Binding(
+                        get: { shortcut.enabled }, set: { shortcut.configure($0) }
+                    ))
+                    Spacer()
+                    ShortcutRecorderButton(shortcut: shortcut, errorMessage: $recorderError)
+                    if shortcut.combo != .defaultCombo {
+                        Button("Reset") {
+                            recorderError = nil
+                            shortcut.resetCombo()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                if let error = recorderError ?? shortcut.error {
+                    Text(error).font(.caption).foregroundStyle(.orange)
+                }
             }
             Section("Work network") {
                 HStack {
@@ -95,27 +184,49 @@ private struct GeneralSettings: View {
                 }
                 DisclosureGroup("Advanced") {
                     Text("Current gateway \(networkMonitor.currentGatewayIP ?? "unavailable")")
+                    Text("Router MAC \(networkMonitor.gatewayMAC ?? "unavailable")")
+                        .font(.caption).foregroundStyle(.secondary).monospaced()
                     ForEach(stateMachine.gateways, id: \.self) { gateway in
-                        HStack {
-                            Text(gateway).monospaced()
-                            Spacer()
-                            if let name = stateMachine.requiredInterfaces[gateway] {
-                                Button("Allow any interface (currently \(name))") {
-                                    stateMachine.restrictToCurrentInterface(gateway, enabled: false)
-                                }
-                            } else if gateway == networkMonitor.currentGatewayIP, let name = networkMonitor.interfaceName {
-                                Button("Limit to \(name)") { stateMachine.restrictToCurrentInterface(gateway, enabled: true) }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(gateway).monospaced()
+                                Spacer()
+                                Button("Remove") { stateMachine.removeGateway(gateway) }
                             }
-                            Button("Remove") { stateMachine.removeGateway(gateway) }
+                            HStack(spacing: 8) {
+                                if let name = stateMachine.requiredInterfaces[gateway] {
+                                    Button("Allow any interface (\(name))") {
+                                        stateMachine.restrictToCurrentInterface(gateway, enabled: false)
+                                    }
+                                    .controlSize(.small)
+                                } else if gateway == networkMonitor.currentGatewayIP, let name = networkMonitor.interfaceName {
+                                    Button("Limit to \(name)") { stateMachine.restrictToCurrentInterface(gateway, enabled: true) }
+                                        .controlSize(.small)
+                                }
+                                if let mac = stateMachine.requiredMACs[gateway] {
+                                    Button("Allow any MAC (\(mac))") {
+                                        stateMachine.restrictToCurrentMAC(gateway, enabled: false)
+                                    }
+                                    .controlSize(.small)
+                                } else if gateway == networkMonitor.currentGatewayIP, let mac = networkMonitor.gatewayMAC {
+                                    Button("Lock to router \(mac)") { stateMachine.restrictToCurrentMAC(gateway, enabled: true) }
+                                        .controlSize(.small)
+                                }
+                            }
                         }
                     }
                     HStack {
+                        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
                         TextField("Gateway IP", text: $address)
-                        Button("Add") { stateMachine.addGateway(address); address = "" }
-                            .disabled(!NetworkMonitor.validGateway(address) || stateMachine.gateways.contains(address))
+                        Button("Add") { stateMachine.addGateway(trimmedAddress); address = "" }
+                            .disabled(!NetworkMonitor.validGateway(trimmedAddress) || stateMachine.gateways.contains(trimmedAddress))
+                    }
+                    if stateMachine.gateways.contains(where: { NetworkMonitor.isLinkLocal($0) && stateMachine.requiredInterfaces[$0] == nil }) {
+                        Text("Link-local IPv6 gateway addresses (fe80::) are shared across many networks. Limit them to a specific interface if possible.")
+                            .font(.caption).foregroundStyle(.orange)
                     }
                 }
-                Text("Networks with the same router IP can match. Check the gateway before enabling reminders.")
+                Text("DevStretch automatically pins the router hardware (MAC) address when available so a home router with the same IP does not match.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Notifications") {
@@ -133,18 +244,32 @@ private struct GeneralSettings: View {
                 if let error = notificationManager.deliveryError { Text(error).foregroundStyle(.red) }
                 Toggle("Exercise chimes", isOn: $chimes)
             }
-            Section("History") {
-                Toggle("Save completed sessions on this Mac", isOn: $stateMachine.recordHistory)
-                if !stateMachine.history.isEmpty {
-                    DisclosureGroup("Daily totals") {
-                        ForEach(stateMachine.dailyHistory, id: \.day) { day in
-                            LabeledContent(day.day.formatted(date: .abbreviated, time: .omitted), value: "\(day.count)")
-                        }
-                        Button("Clear History…") { clearHistory = true }
-                            .confirmationDialog("Delete all local session history?", isPresented: $clearHistory, titleVisibility: .visible) {
-                                Button("Delete History", role: .destructive) { stateMachine.clearHistory() }
-                            }
+            Section("Automation") {
+                DisclosureGroup("URL commands & Shortcuts") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("devstretch://start").monospaced()
+                        Text("devstretch://snooze?minutes=15").monospaced()
+                        Text("devstretch://skip").monospaced()
+                        Text("devstretch://pause?minutes=30").monospaced()
+                        Text("devstretch://resume").monospaced()
+                        Text("devstretch://focus?hold=on").monospaced()
                     }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    Text("Use Apple Shortcuts actions or add a DevStretch Focus Filter in System Settings → Focus to hold reminders automatically.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section("History") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(stateMachine.recordHistory ? "\(stateMachine.history.count) completed · \(stateMachine.currentStreak)-day streak" : "History recording is off")
+                        Text("View charts, streaks, and skipped sessions.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("View History…") { navigation.page = .history }
                 }
             }
         }
@@ -206,11 +331,16 @@ private struct ScheduleSettings: View {
     @State private var custom = false
     private let presets = [15, 30, 45, 60, 90]
 
+    private var orderedWeekdays: [Int] {
+        let first = Calendar.current.firstWeekday
+        return (0..<7).map { (first - 1 + $0) % 7 + 1 }
+    }
+
     var body: some View {
         Form {
             Section("Working days") {
                 HStack {
-                    ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { day in
+                    ForEach(orderedWeekdays, id: \.self) { day in
                         Toggle(Calendar.current.shortStandaloneWeekdaySymbols[day - 1], isOn: Binding(
                             get: { stateMachine.workDays.contains(day) },
                             set: { enabled in
@@ -226,6 +356,10 @@ private struct ScheduleSettings: View {
             }
             Section("Reminders") {
                 Stepper("Snooze · \(stateMachine.snoozeMinutes) min", value: $stateMachine.snoozeMinutes, in: 1...120)
+                Toggle("Repeat unanswered reminders", isOn: $stateMachine.repeatReminderEnabled)
+                if stateMachine.repeatReminderEnabled {
+                    Stepper("Repeat every · \(stateMachine.repeatReminderMinutes) min", value: $stateMachine.repeatReminderMinutes, in: 1...60)
+                }
                 Toggle("Restart countdown after 5 minutes away", isOn: $stateMachine.idleEnabled)
                 Picker("Remind me every", selection: Binding(
                     get: { custom || !presets.contains(stateMachine.intervalMinutes) ? 0 : stateMachine.intervalMinutes },
@@ -240,6 +374,13 @@ private struct ScheduleSettings: View {
                 if custom || !presets.contains(stateMachine.intervalMinutes) {
                     Stepper("\(stateMachine.intervalMinutes) minutes", value: $stateMachine.intervalMinutes, in: 1...240)
                 }
+            }
+            Section("Hold Reminders During") {
+                Toggle("Meetings (camera or microphone active)", isOn: $stateMachine.holdDuringMeetings)
+                Toggle("Screen sharing & mirrored displays", isOn: $stateMachine.holdDuringScreenSharing)
+                Toggle("Focus / Do Not Disturb", isOn: $stateMachine.holdDuringFocus)
+                Text("Due reminders wait silently until you are free, then appear once.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 breakScheduleSection
@@ -508,6 +649,157 @@ private struct RoutineSettings: View {
                 store.updateExercise(edited)
             }
         ), in: range)
+    }
+}
+
+private struct ShortcutRecorderButton: View {
+    @ObservedObject var shortcut: StretchShortcut
+    @Binding var errorMessage: String?
+    @State private var isRecording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        Button {
+            if isRecording {
+                stopRecording()
+            } else {
+                startRecording()
+            }
+        } label: {
+            Text(isRecording ? "Type shortcut…" : shortcut.combo.displayString)
+                .monospaced()
+                .frame(minWidth: 112)
+        }
+        .buttonStyle(.bordered)
+        .onDisappear { stopRecording() }
+    }
+
+    private func startRecording() {
+        stopRecording()
+        errorMessage = nil
+        isRecording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated {
+                switch HotKeyCombo.record(keyCode: event.keyCode, modifierFlags: event.modifierFlags) {
+                case .ignore:
+                    return nil
+                case .cancel:
+                    stopRecording()
+                    return nil
+                case let .rejected(message):
+                    errorMessage = message
+                    return nil
+                case let .accepted(combo):
+                    stopRecording()
+                    shortcut.setCombo(combo)
+                    return nil
+                }
+            }
+        }
+    }
+
+    private func stopRecording() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+        isRecording = false
+    }
+}
+
+private struct HistorySettings: View {
+    @ObservedObject var stateMachine: AppStateMachine
+    @State private var clearHistory = false
+
+    private var activity: [DailyStretchSummary] {
+        stateMachine.recentActivity(days: 14)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Save completed and skipped sessions on this Mac", isOn: $stateMachine.recordHistory)
+            }
+            Section("Overview") {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    metricCard("Streak", value: "\(stateMachine.currentStreak)d", detail: "Current")
+                    metricCard("Best", value: "\(stateMachine.longestStreak)d", detail: "Longest")
+                    metricCard("Today", value: "\(stateMachine.todayCompletedCount)", detail: "Completed")
+                    metricCard(
+                        "Rate",
+                        value: stateMachine.completionRatePercentage.map { "\($0)%" } ?? "–",
+                        detail: "\(stateMachine.skippedHistory.count) skipped"
+                    )
+                }
+                .padding(.vertical, 4)
+            }
+            Section("Last 14 days") {
+                if activity.allSatisfy({ $0.completed == 0 && $0.skipped == 0 }) {
+                    Text("No sessions recorded in the past 14 days.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 140, alignment: .center)
+                } else {
+                    Chart(activity) { item in
+                        BarMark(
+                            x: .value("Day", item.day, unit: .day),
+                            y: .value("Sessions", item.completed)
+                        )
+                        .foregroundStyle(by: .value("Type", "Completed"))
+                        BarMark(
+                            x: .value("Day", item.day, unit: .day),
+                            y: .value("Sessions", item.skipped)
+                        )
+                        .foregroundStyle(by: .value("Type", "Skipped"))
+                    }
+                    .chartForegroundStyleScale([
+                        "Completed": Color.accentColor,
+                        "Skipped": Color.orange.opacity(0.7)
+                    ])
+                    .chartXAxis {
+                        AxisMarks(values: .stride(by: .day, count: 2)) { _ in
+                            AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        }
+                    }
+                    .frame(height: 170)
+                    .padding(.vertical, 6)
+                }
+            }
+            if !stateMachine.history.isEmpty || !stateMachine.skippedHistory.isEmpty {
+                Section("Daily totals") {
+                    DisclosureGroup("Show all days") {
+                        let recent = activity.reversed().filter { $0.completed > 0 || $0.skipped > 0 }
+                        if recent.isEmpty {
+                            ForEach(stateMachine.dailyHistory, id: \.day) { day in
+                                LabeledContent(day.day.formatted(date: .abbreviated, time: .omitted), value: "\(day.count) completed")
+                            }
+                        } else {
+                            ForEach(recent) { item in
+                                LabeledContent(
+                                    item.day.formatted(date: .abbreviated, time: .omitted),
+                                    value: item.skipped > 0 ? "\(item.completed) done · \(item.skipped) skipped" : "\(item.completed) done"
+                                )
+                            }
+                        }
+                    }
+                    Button("Clear History…", role: .destructive) { clearHistory = true }
+                        .confirmationDialog("Delete all local session history?", isPresented: $clearHistory, titleVisibility: .visible) {
+                            Button("Delete History", role: .destructive) { stateMachine.clearHistory() }
+                        }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func metricCard(_ title: String, value: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.title2.weight(.semibold)).monospacedDigit()
+            Text(detail).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 

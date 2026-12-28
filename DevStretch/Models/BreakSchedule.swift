@@ -138,9 +138,13 @@ struct ReminderSchedule {
         return [boundary, midnight, pauseEnd].compactMap { $0 }.min()
     }
 
-    /// A sleep can cross an entire break or non-working day without a timer callback.
+    static let unattendedResetInterval: TimeInterval = 6 * 3600
+
+    /// A sleep or shutdown can cross an entire break, non-working day, or overnight gap without a timer callback.
     func crossedTimeOff(from start: Date, to end: Date) -> Bool {
-        guard end.timeIntervalSince(start) >= 60 else { return false }
+        let elapsed = end.timeIntervalSince(start)
+        guard elapsed >= 60 else { return false }
+        if elapsed >= Self.unattendedResetInterval { return true }
         if let boundary = breaks.nextBoundary(after: start, calendar: calendar), boundary <= end {
             return true
         }

@@ -18,12 +18,17 @@ struct MenuBarDropdownView: View {
             Label(stateMachine.statusTitle, systemImage: stateMachine.menuBarIconName)
                 .font(.headline)
                 .foregroundStyle(.primary)
-            if stateMachine.state == .countdown && !stateMachine.isIdle && !stateMachine.isReconnecting {
-                Text(stateMachine.formattedDetailedRemaining)
-                    .font(.system(size: 30, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                ProgressView(value: max(0, 1 - stateMachine.remainingSeconds / stateMachine.countdownLength))
-                    .accessibilityLabel("Time until stretch")
+            if stateMachine.state == .countdown && !stateMachine.isIdle && !stateMachine.isReconnecting && !stateMachine.isReminderHeld {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let remaining = stateMachine.remainingSeconds(at: context.date)
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text(AppStateMachine.formatDetailedRemaining(remaining))
+                            .font(.system(size: 30, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                        ProgressView(value: max(0, 1 - remaining / stateMachine.countdownLength))
+                            .accessibilityLabel("Time until stretch")
+                    }
+                }
             } else {
                 Text(stateMachine.statusSubtitle)
                     .foregroundStyle(.secondary)
@@ -52,7 +57,13 @@ struct MenuBarDropdownView: View {
                     Spacer()
                     pauseMenu
                 case .awaitingUser:
-                    Button("Snooze \(stateMachine.snoozeMinutes) min") { stateMachine.snooze() }
+                    Button("Snooze \(stateMachine.snoozeMinutes)m") { stateMachine.snooze() }
+                    Button("Skip") { stateMachine.skip() }
+                    Spacer()
+                    pauseMenu
+                case .countdown where stateMachine.isReminderHeld:
+                    Button("Snooze \(stateMachine.snoozeMinutes)m") { stateMachine.snooze() }
+                    Button("Skip") { stateMachine.skip() }
                     Spacer()
                     pauseMenu
                 case .paused:

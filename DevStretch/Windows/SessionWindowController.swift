@@ -47,7 +47,9 @@ final class SessionWindowController: NSObject, NSWindowDelegate {
         })
         panel.setContentSize(NSSize(width: 360, height: 240))
         centerPanelOnActiveScreen(panel)
+        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
     }
 
     func closeSessionPopupProgrammatically() {

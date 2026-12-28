@@ -133,8 +133,11 @@ private struct ExerciseStep: View {
             if stateMachine.currentExerciseIndex > 0 {
                 Button("Previous") { stateMachine.goToPreviousExercise() }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
-            } else if stateMachine.isAtWork {
+            } else if stateMachine.canSnooze {
                 Button("Snooze \(stateMachine.snoozeMinutes) min") { stateMachine.snooze() }
+                Button("Skip") { stateMachine.skip() }
+            } else {
+                Button("Not Now") { stateMachine.cancelSessionEarly() }
             }
             Spacer()
             Button(stateMachine.isFinalExercise ? "Finish Session" : "Next Exercise") {

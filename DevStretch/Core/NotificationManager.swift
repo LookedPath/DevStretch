@@ -13,6 +13,7 @@ final class NotificationManager: NSObject, ObservableObject, ReminderNotificatio
     static let categoryIdentifier = "DEVSTRETCH_REMINDER_CATEGORY"
     static let snoozeActionIdentifier = "DEVSTRETCH_SNOOZE_10_ACTION"
     static let startActionIdentifier = "DEVSTRETCH_START_SESSION_ACTION"
+    static let skipActionIdentifier = "DEVSTRETCH_SKIP_ACTION"
     static let activeReminderIdentifier = "com.devstretch.notification.hourly"
     static let testReminderIdentifier = "com.devstretch.notification.test"
 
@@ -20,6 +21,7 @@ final class NotificationManager: NSObject, ObservableObject, ReminderNotificatio
 
     var onStartSessionFromNotification: (() -> Void)?
     var onSnoozeFromNotification: (() -> Void)?
+    var onSkipFromNotification: (() -> Void)?
 
     @Published private(set) var deliveryError: String?
     @Published private(set) var testResult: String?
@@ -49,10 +51,15 @@ final class NotificationManager: NSObject, ObservableObject, ReminderNotificatio
             title: "Snooze",
             options: []
         )
+        let skipAction = UNNotificationAction(
+            identifier: Self.skipActionIdentifier,
+            title: "Skip",
+            options: []
+        )
 
         let category = UNNotificationCategory(
             identifier: Self.categoryIdentifier,
-            actions: [startAction, snoozeAction],
+            actions: [startAction, snoozeAction, skipAction],
             intentIdentifiers: [],
             options: [.customDismissAction]
         )
@@ -60,7 +67,7 @@ final class NotificationManager: NSObject, ObservableObject, ReminderNotificatio
 
         Task {
             do {
-                _ = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+                _ = try await center.requestAuthorization(options: [.alert, .sound])
             } catch {
                 deliveryError = error.localizedDescription
             }
@@ -93,9 +100,7 @@ final class NotificationManager: NSObject, ObservableObject, ReminderNotificatio
         content.body = "Click to open your guided routine, or snooze until later."
         content.sound = .default
         content.categoryIdentifier = Self.categoryIdentifier
-        if #available(macOS 12.0, *) {
-            content.interruptionLevel = .timeSensitive
-        }
+        content.interruptionLevel = .active
 
         let request = UNNotificationRequest(
             identifier: Self.activeReminderIdentifier,
@@ -161,6 +166,8 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
             switch actionIdentifier {
             case Self.snoozeActionIdentifier:
                 self.onSnoozeFromNotification?()
+            case Self.skipActionIdentifier:
+                self.onSkipFromNotification?()
             case UNNotificationDefaultActionIdentifier, Self.startActionIdentifier:
                 self.onStartSessionFromNotification?()
             default:

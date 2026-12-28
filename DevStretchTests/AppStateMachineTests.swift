@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import Combine
 import Foundation
 import XCTest
@@ -9,6 +10,7 @@ import XCTest
 private final class MockNetworkMonitor: NetworkMonitoring {
     @Published var currentGatewayIP: String?
     var interfaceName: String? = "en0"
+    var gatewayMAC: String? = nil
     var isConnected: Bool = true
 
     var gatewayPublisher: AnyPublisher<String?, Never> {
@@ -296,14 +298,17 @@ final class AppStateMachineTests: XCTestCase {
 
     private var time = Date(timeIntervalSince1970: 1_700_000_000)
     private var idle: TimeInterval = 0
+    private var holds: Set<ReminderHoldReason> = []
     private let network = MockNetworkMonitor(initialGateway: "work")
     private let sender = MockNotificationSender()
 
-    private func makeMachine() -> AppStateMachine {
+    private func makeMachine(calendar: Calendar = .autoupdatingCurrent) -> AppStateMachine {
         testDefaults.set("work", forKey: AppStateMachine.workGatewayDefaultsKey)
         return AppStateMachine(routineStore: RoutineStore(defaults: testDefaults), networkMonitor: network,
-                               notificationManager: sender, defaults: testDefaults, enableLiveTimers: false,
+                               notificationManager: sender, defaults: testDefaults, calendar: calendar,
+                               enableLiveTimers: false,
                                idleSeconds: { [unowned self] in self.idle },
+                               activeHolds: { [unowned self] in self.holds },
                                clock: { [unowned self] in self.time })
     }
 
@@ -512,6 +517,9 @@ final class AppStateMachineTests: XCTestCase {
 
     func testRestartPreservesSnoozeAndExtension() {
         let m = makeMachine()
+        time.addTimeInterval(3600)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .awaitingUser)
         m.startSessionNow()
         m.snooze()
         time.addTimeInterval(200)
@@ -638,8 +646,10 @@ final class AppStateMachineTests: XCTestCase {
         XCTAssertEqual(closed, 0)
         m.evaluateNetworkStatus(currentGateway: nil)
         m.evaluateNetworkStatus(currentGateway: "home")
+        XCTAssertEqual(m.state, .inSession)
+        XCTAssertEqual(closed, 0)
+        m.handleSessionWindowClosedEarly()
         XCTAssertEqual(m.state, .offWork)
-        XCTAssertEqual(closed, 1)
     }
 
     func testNoGraceOnStartupOrAfterRemovingWorkGateway() {
@@ -668,5 +678,498 @@ final class AppStateMachineTests: XCTestCase {
                         ["InterfaceName": "en0", "Router": "192.168.1.1"]] {
             XCTAssertEqual(GatewayRoute.resolve(primary: vpn, previous: office, services: [service]), vpn)
         }
+    }
+
+    func testOvernightSleepAndRestartStartFreshCountdown() {
+        let sleeping = makeMachine()
+        time.addTimeInterval(16 * 3600)
+        sleeping.handleWake()
+        XCTAssertEqual(sleeping.state, .countdown)
+        XCTAssertEqual(sleeping.remainingSeconds, 3600)
+        XCTAssertEqual(sender.reminderSendCount, 0)
+
+        time.addTimeInterval(3600)
+        sleeping.evaluateTick()
+        XCTAssertEqual(sleeping.state, .awaitingUser)
+        XCTAssertEqual(sender.reminderSendCount, 1)
+        time.addTimeInterval(16 * 3600)
+        sleeping.handleWake()
+        XCTAssertEqual(sleeping.state, .countdown)
+        XCTAssertEqual(sleeping.remainingSeconds, 3600)
+        XCTAssertEqual(sender.reminderSendCount, 1)
+
+        time.addTimeInterval(16 * 3600)
+        let rebooted = makeMachine()
+        rebooted.handleWake()
+        XCTAssertEqual(rebooted.state, .countdown)
+        XCTAssertEqual(rebooted.remainingSeconds, 3600)
+        XCTAssertEqual(sender.reminderSendCount, 1)
+    }
+
+    func testBreakStartPreservesActiveSessionUntilFinished() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        var fakeNow = calendar.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 12, minute: 29))!
+        testDefaults.set("work", forKey: AppStateMachine.workGatewayDefaultsKey)
+        let m = AppStateMachine(
+            routineStore: RoutineStore(defaults: testDefaults),
+            networkMonitor: network,
+            notificationManager: sender,
+            defaults: testDefaults,
+            calendar: calendar,
+            enableLiveTimers: false,
+            clock: { fakeNow }
+        )
+        m.breakWindows = [BreakWindow(isEnabled: true, startHour: 12, startMinute: 30, endHour: 13, endMinute: 30)]
+        var closed = 0
+        m.onCloseSessionWindow = { closed += 1 }
+        m.startSessionNow()
+
+        fakeNow.addTimeInterval(90)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .inSession)
+        XCTAssertEqual(closed, 0)
+        XCTAssertTrue(m.isOnScheduledBreak)
+
+        for _ in 0..<m.sessionRoutine.exercises.count {
+            m.markCurrentExerciseComplete()
+        }
+        XCTAssertEqual(m.state, .offWork)
+        XCTAssertTrue(m.isOnScheduledBreak)
+        XCTAssertEqual(closed, 1)
+    }
+
+    func testManualSessionRejectsSnoozeAndCancelRestoresCountdown() {
+        let m = makeMachine()
+        let deadline = m.targetFireDate
+        time.addTimeInterval(60)
+        var closed = 0
+        m.onCloseSessionWindow = { closed += 1 }
+
+        m.startSessionNow()
+        XCTAssertFalse(m.canSnooze)
+        m.snooze()
+        XCTAssertEqual(m.state, .inSession)
+        XCTAssertEqual(closed, 0)
+
+        m.cancelSessionEarly()
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertEqual(m.targetFireDate, deadline)
+
+        time.addTimeInterval(3540)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .awaitingUser)
+        XCTAssertTrue(m.canSnooze)
+        m.startSessionNow()
+        XCTAssertTrue(m.canSnooze)
+        m.snooze()
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertEqual(m.remainingSeconds, 600)
+    }
+
+    func testChangingIntervalPreservesElapsedTimeAndSnooze() {
+        let m = makeMachine()
+        time.addTimeInterval(50 * 60)
+        m.intervalMinutes = 61
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertEqual(m.remainingSeconds, 11 * 60)
+
+        m.intervalMinutes = 40
+        XCTAssertEqual(m.state, .awaitingUser)
+        XCTAssertEqual(sender.reminderSendCount, 1)
+
+        m.snoozeMinutes = 10
+        m.snooze()
+        let snoozeDeadline = m.targetFireDate
+        m.intervalMinutes = 90
+        XCTAssertEqual(m.targetFireDate, snoozeDeadline)
+        time.addTimeInterval(120)
+        m.snoozeMinutes = 15
+        XCTAssertEqual(m.remainingSeconds, 13 * 60)
+
+        // Legacy savedReminder.v1 payload without optional isSnooze field must still decode.
+        let legacyDeadline = time.addingTimeInterval(1234)
+        let legacy: [String: Any] = [
+            "savedAt": time.timeIntervalSinceReferenceDate,
+            "phase": [
+                "countdown": [
+                    "deadline": legacyDeadline.timeIntervalSinceReferenceDate,
+                    "length": 3600.0
+                ]
+            ]
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: legacy)
+        testDefaults.set(data, forKey: "savedReminder.v1")
+        let restored = makeMachine()
+        XCTAssertEqual(restored.state, .countdown)
+        XCTAssertEqual(restored.remainingSeconds, 1234, accuracy: 0.01)
+    }
+
+    func testIndefinitePausePersistsAcrossDepartureBreakAndRestart() {
+        let m = makeMachine()
+        m.pause()
+        XCTAssertTrue(m.isPaused)
+        XCTAssertNil(m.pauseEnd)
+
+        m.evaluateNetworkStatus(currentGateway: "home")
+        XCTAssertEqual(m.state, .offWork)
+        m.evaluateNetworkStatus(currentGateway: "work")
+        XCTAssertTrue(m.isPaused)
+
+        time.addTimeInterval(16 * 3600)
+        let rebooted = makeMachine()
+        rebooted.handleWake()
+        XCTAssertTrue(rebooted.isPaused)
+
+        rebooted.togglePause()
+        XCTAssertEqual(rebooted.state, .countdown)
+        XCTAssertEqual(rebooted.remainingSeconds, 3600)
+    }
+
+    func testAddBreakWindowDefaultsToDisabledDaytime() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let evening = calendar.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 20, minute: 0))!
+        testDefaults.set("work", forKey: AppStateMachine.workGatewayDefaultsKey)
+        let m = AppStateMachine(
+            routineStore: RoutineStore(defaults: testDefaults),
+            networkMonitor: network,
+            notificationManager: sender,
+            defaults: testDefaults,
+            calendar: calendar,
+            enableLiveTimers: false,
+            clock: { evening }
+        )
+        XCTAssertEqual(m.state, .countdown)
+        m.addBreakWindow()
+        let added = m.breakWindows.last!
+        XCTAssertFalse(added.isEnabled)
+        XCTAssertEqual(added.startHour, 15)
+        XCTAssertEqual(added.endHour, 15)
+        XCTAssertEqual(added.endMinute, 30)
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertFalse(m.isOnScheduledBreak)
+    }
+
+    func testRoutineOverridesMergeWithBundledUpdatesAndMigrateLegacy() throws {
+        var v1 = RoutineDocument.fallback
+        var editedV1 = v1
+        editedV1.exercises[1].holdSeconds = 8
+        editedV1.exercises[1].reps = 3
+        editedV1.exercises[1].normalizeTiming()
+        editedV1.exercises.swapAt(0, 1)
+        let legacyData = try JSONEncoder().encode(editedV1)
+        testDefaults.set(legacyData, forKey: RoutineStore.customRoutineDefaultsKey)
+
+        var v2 = v1
+        v2.exercises[0].cue = "Updated jaw cue"
+        v2.exercises[1].cue = "Updated chin cue"
+        v2.exercises.append(
+            Exercise(
+                id: "wrist_stretch",
+                title: "Wrist Stretch",
+                cue: "Gently extend wrist.",
+                timingMode: .holdAndReps,
+                durationSeconds: 20,
+                holdSeconds: 10,
+                reps: 2,
+                bilateral: false,
+                animation: .shoulderBladeReset
+            )
+        )
+
+        let store = RoutineStore(defaults: testDefaults, baseRoutine: v2)
+        XCTAssertNil(testDefaults.data(forKey: RoutineStore.customRoutineDefaultsKey))
+        XCTAssertNotNil(testDefaults.data(forKey: RoutineStore.overridesDefaultsKey))
+        XCTAssertEqual(store.routine.exercises.map(\.id).prefix(2), ["chin_tucks", "jaw_unload"])
+        XCTAssertEqual(store.routine.exercises[0].holdSeconds, 8)
+        XCTAssertEqual(store.routine.exercises[0].reps, 3)
+        XCTAssertEqual(store.routine.exercises[0].cue, "Updated chin cue")
+        XCTAssertEqual(store.routine.exercises[1].cue, "Updated jaw cue")
+        XCTAssertEqual(store.routine.exercises.last?.id, "wrist_stretch")
+
+        store.resetToDefaults()
+        XCTAssertNil(testDefaults.data(forKey: RoutineStore.overridesDefaultsKey))
+        XCTAssertFalse(store.isCustomized)
+    }
+
+    func testRouterMACNormalizationAndPinningRejectsSameIPDifferentRouter() {
+        XCTAssertEqual(NetworkMonitor.normalizeMAC("AA-BB-CC-DD-EE-0F"), "aa:bb:cc:dd:ee:0f")
+        XCTAssertEqual(NetworkMonitor.normalizeMAC("0:1:2:3:4:5"), "00:01:02:03:04:05")
+        XCTAssertNil(NetworkMonitor.normalizeMAC("00:00:00:00:00:00"))
+        XCTAssertNil(NetworkMonitor.normalizeMAC("ff:ff:ff:ff:ff:ff"))
+        XCTAssertNil(NetworkMonitor.normalizeMAC("not-a-mac"))
+
+        network.currentGatewayIP = "192.168.1.1"
+        network.gatewayMAC = "AA:11:22:33:44:55"
+        let m = AppStateMachine(
+            routineStore: RoutineStore(defaults: testDefaults),
+            networkMonitor: network,
+            notificationManager: sender,
+            defaults: testDefaults,
+            enableLiveTimers: false,
+            activeHolds: { [] },
+            clock: { [unowned self] in self.time }
+        )
+        m.useCurrentGatewayAsWorkIP()
+        XCTAssertTrue(m.isAtWork)
+        XCTAssertEqual(m.requiredMACs["192.168.1.1"], "aa:11:22:33:44:55")
+
+        // Pending ARP keeps the connection in grace rather than immediately dropping.
+        network.gatewayMAC = nil
+        m.evaluateNetworkStatus(currentGateway: "192.168.1.1")
+        XCTAssertTrue(m.isReconnecting)
+        XCTAssertTrue(m.isAtWork)
+
+        // Same IP on a home router with a different MAC is rejected immediately.
+        network.gatewayMAC = "bb:66:77:88:99:00"
+        m.evaluateNetworkStatus(currentGateway: "192.168.1.1")
+        XCTAssertFalse(m.isReconnecting)
+        XCTAssertFalse(m.isAtWork)
+        XCTAssertEqual(m.state, .offWork)
+
+        // Clearing the MAC restriction allows matching by IP alone.
+        m.restrictToCurrentMAC("192.168.1.1", enabled: false)
+        XCTAssertTrue(m.isAtWork)
+    }
+
+    func testRepeatUnansweredRemindersRespectIdleHoldAndActions() {
+        let m = makeMachine()
+        m.repeatReminderEnabled = true
+        m.repeatReminderMinutes = 10
+        m.idleEnabled = true
+
+        time.addTimeInterval(3600)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .awaitingUser)
+        XCTAssertEqual(sender.reminderSendCount, 1)
+
+        // Fires again after 10 minutes unanswered.
+        time.addTimeInterval(600)
+        m.evaluateTick()
+        XCTAssertEqual(sender.reminderSendCount, 2)
+
+        // Does not repeat while user is idle.
+        idle = 600
+        time.addTimeInterval(600)
+        m.evaluateTick()
+        XCTAssertEqual(sender.reminderSendCount, 2)
+        idle = 0
+        time.addTimeInterval(60)
+        m.evaluateTick()
+        XCTAssertEqual(sender.reminderSendCount, 3)
+
+        // Snooze cancels repeats.
+        m.snooze()
+        XCTAssertEqual(m.state, .countdown)
+        time.addTimeInterval(500)
+        m.evaluateTick()
+        XCTAssertEqual(sender.reminderSendCount, 3)
+
+        // Skip cancels repeats and resets to full interval.
+        time.addTimeInterval(100)
+        m.evaluateTick()
+        XCTAssertEqual(sender.reminderSendCount, 4)
+        m.skip()
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertEqual(m.remainingSeconds, 3600)
+        time.addTimeInterval(600)
+        m.evaluateTick()
+        XCTAssertEqual(sender.reminderSendCount, 4)
+    }
+
+    func testHoldsForMeetingsScreenSharingAndFocusModes() {
+        let m = makeMachine()
+        m.repeatReminderEnabled = true
+        m.repeatReminderMinutes = 5
+
+        // Due reminder arriving during a meeting is held silently without sending a notification.
+        holds = [.meeting]
+        time.addTimeInterval(3600)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertTrue(m.isReminderHeld)
+        XCTAssertEqual(m.activeHoldReason, .meeting)
+        XCTAssertEqual(m.menuBarCountdownText, "Held")
+        XCTAssertEqual(m.menuBarIconName, "bell.slash.fill")
+        XCTAssertEqual(sender.reminderSendCount, 0)
+
+        // Disabling meeting hold lets the reminder deliver immediately.
+        m.holdDuringMeetings = false
+        XCTAssertEqual(m.state, .awaitingUser)
+        XCTAssertEqual(sender.reminderSendCount, 1)
+
+        // Screen sharing clears the delivered banner and suppresses repeats until free.
+        let clearsBeforeHold = sender.clearCount
+        holds = [.screenSharing]
+        m.evaluateTick()
+        XCTAssertTrue(m.isReminderHeld)
+        XCTAssertEqual(m.activeHoldReason, .screenSharing)
+        XCTAssertGreaterThan(sender.clearCount, clearsBeforeHold)
+        time.addTimeInterval(600)
+        m.evaluateTick()
+        XCTAssertEqual(sender.reminderSendCount, 1)
+
+        // Clearing screen sharing re-delivers the held reminder once.
+        holds = []
+        m.evaluateTick()
+        XCTAssertFalse(m.isReminderHeld)
+        XCTAssertEqual(sender.reminderSendCount, 2)
+
+        // Focus hold suppresses reminders until toggled off.
+        holds = [.focusMode]
+        m.evaluateTick()
+        XCTAssertEqual(m.activeHoldReason, .focusMode)
+        m.holdDuringFocus = false
+        XCTAssertFalse(m.isReminderHeld)
+        XCTAssertEqual(sender.reminderSendCount, 3)
+    }
+
+    func testSkipStartsFullIntervalRecordsHistoryAndRejectsEarlyManualSession() {
+        let m = makeMachine()
+        m.recordHistory = true
+
+        // Cannot skip an early manual session.
+        m.startSessionNow()
+        XCTAssertFalse(m.canSnooze)
+        m.skip()
+        XCTAssertEqual(m.state, .inSession)
+        XCTAssertTrue(m.skippedHistory.isEmpty)
+        m.cancelSessionEarly()
+
+        // Skip from due state records skippedHistory and resets full 60m interval.
+        time.addTimeInterval(3600)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .awaitingUser)
+        m.skip()
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertEqual(m.remainingSeconds, 3600)
+        XCTAssertEqual(m.skippedHistory.count, 1)
+    }
+
+    func testWorkdayAwareStreaksCompletionRateAndRecentActivity() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        func day(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 10) -> Date {
+            calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+        }
+
+        // Monday Dec 28, 2026
+        time = day(2026, 12, 28, 12)
+        let m = makeMachine(calendar: calendar)
+        m.workDays = [2, 3, 4, 5, 6] // Mon-Fri
+        m.recordHistory = true
+
+        // Complete sessions on Wed Dec 23, Thu Dec 24, Fri Dec 25, skip Sat/Sun weekend, and complete Mon Dec 28.
+        let completedDates = [
+            day(2026, 12, 23),
+            day(2026, 12, 24),
+            day(2026, 12, 25),
+            day(2026, 12, 28, 10),
+            day(2026, 12, 28, 11)
+        ]
+        for date in completedDates {
+            time = date
+            m.startSessionNow()
+            for _ in 0..<m.sessionRoutine.exercises.count { m.markCurrentExerciseComplete() }
+        }
+        // Skip once on Mon Dec 28.
+        time = day(2026, 12, 28, 12)
+        m.evaluateTick()
+        m.skip()
+
+        XCTAssertEqual(m.todayCompletedCount, 2)
+        XCTAssertEqual(m.currentStreak, 4) // Wed, Thu, Fri, Mon bridging Sat/Sun
+        XCTAssertEqual(m.longestStreak, 4)
+        XCTAssertEqual(m.completionRatePercentage, 83) // 5 / 6 = 83.3% -> 83
+
+        let recent = m.recentActivity(days: 14)
+        XCTAssertEqual(recent.count, 14)
+        XCTAssertEqual(recent.last?.completed, 2)
+        XCTAssertEqual(recent.last?.skipped, 1)
+
+        // Advance to Wed Dec 30 (missing Tue Dec 29 workday) -> currentStreak breaks to 0, longest remains 4.
+        time = day(2026, 12, 30, 10)
+        XCTAssertEqual(m.currentStreak, 0)
+        XCTAssertEqual(m.longestStreak, 4)
+    }
+
+    func testAutomationURLParsingAndExecution() {
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://start")!), .start)
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://snooze")!), .snooze(minutes: nil))
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://snooze?minutes=15")!), .snooze(minutes: 15))
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://skip")!), .skip)
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://extend")!), .extend(minutes: 10))
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://extend?minutes=20")!), .extend(minutes: 20))
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://pause?minutes=45")!), .pause(minutes: 45, untilTomorrow: false))
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://pause?until=tomorrow")!), .pause(minutes: nil, untilTomorrow: true))
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://resume")!), .resume)
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://toggle-pause")!), .togglePause)
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://focus?hold=on")!), .setFocusHold(true))
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://focus?hold=false")!), .setFocusHold(false))
+        XCTAssertEqual(AutomationCommand.parse(URL(string: "devstretch://settings")!), .openSettings)
+
+        // Malformed URLs rejected.
+        XCTAssertNil(AutomationCommand.parse(URL(string: "https://example.com/start")!))
+        XCTAssertNil(AutomationCommand.parse(URL(string: "devstretch://snooze?minutes=abc")!))
+        XCTAssertNil(AutomationCommand.parse(URL(string: "devstretch://focus?hold=maybe")!))
+        XCTAssertNil(AutomationCommand.parse(URL(string: "devstretch://unknown")!))
+
+        // Execute commands against AppStateMachine.
+        let m = makeMachine()
+        m.perform(.extend(minutes: 20))
+        XCTAssertEqual(m.remainingSeconds, 4800)
+
+        m.perform(.pause(minutes: 45, untilTomorrow: false))
+        XCTAssertTrue(m.isPaused)
+        m.perform(.resume)
+        XCTAssertEqual(m.state, .countdown)
+
+        var focusHeld = false
+        var openedSettings = false
+        m.perform(.setFocusHold(true), onSetFocusHold: { focusHeld = $0 })
+        m.perform(.openSettings, onOpenSettings: { openedSettings = true })
+        XCTAssertTrue(focusHeld)
+        XCTAssertTrue(openedSettings)
+
+        time.addTimeInterval(4800)
+        m.evaluateTick()
+        m.perform(.snooze(minutes: 15))
+        XCTAssertEqual(m.remainingSeconds, 900)
+    }
+
+    func testHotKeyComboRecordingAndValidation() {
+        XCTAssertEqual(HotKeyCombo.defaultCombo.displayString, "⌃⌥⌘S")
+        XCTAssertNil(HotKeyCombo.defaultCombo.validationError)
+
+        // Standalone modifiers ignored; bare Escape cancels.
+        XCTAssertEqual(HotKeyCombo.record(keyCode: UInt16(kVK_Command), modifierFlags: [.command]), .ignore)
+        XCTAssertEqual(HotKeyCombo.record(keyCode: UInt16(kVK_Escape), modifierFlags: []), .cancel)
+
+        // Bare key and Shift-only rejected.
+        if case .rejected = HotKeyCombo.record(keyCode: UInt16(kVK_ANSI_S), modifierFlags: []) {
+        } else { XCTFail("Expected bare key to be rejected") }
+        if case .rejected = HotKeyCombo.record(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [.shift]) {
+        } else { XCTFail("Expected Shift-only shortcut to be rejected") }
+
+        // Reserved Command-only shortcuts rejected.
+        for reserved in [kVK_ANSI_Q, kVK_ANSI_C, kVK_Tab] {
+            if case .rejected = HotKeyCombo.record(keyCode: UInt16(reserved), modifierFlags: [.command]) {
+            } else { XCTFail("Expected Command-only shortcut \(reserved) to be rejected") }
+        }
+
+        // Valid combos accepted and formatted properly.
+        if case let .accepted(combo) = HotKeyCombo.record(keyCode: UInt16(kVK_ANSI_S), modifierFlags: [.shift, .command]) {
+            XCTAssertEqual(combo.displayString, "⇧⌘S")
+        } else { XCTFail("Expected ⇧⌘S to be accepted") }
+
+        if case let .accepted(combo) = HotKeyCombo.record(keyCode: UInt16(kVK_Space), modifierFlags: [.option]) {
+            XCTAssertEqual(combo.displayString, "⌥Space")
+        } else { XCTFail("Expected ⌥Space to be accepted") }
+
+        if case let .accepted(combo) = HotKeyCombo.record(keyCode: UInt16(kVK_F12), modifierFlags: []) {
+            XCTAssertEqual(combo.displayString, "F12")
+        } else { XCTFail("Expected F12 to be accepted") }
     }
 }

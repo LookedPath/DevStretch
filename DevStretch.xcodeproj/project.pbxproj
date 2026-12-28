@@ -38,6 +38,11 @@
 		A1000000000000000000021B /* BreakSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000116 /* BreakSchedule.swift */; };
 		A1000000000000000000021C /* LaunchAtLoginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000117 /* LaunchAtLoginManager.swift */; };
 		A1000000000000000000021D /* BreakSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000116 /* BreakSchedule.swift */; };
+		A1000000000000000000021E /* Automation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000118 /* Automation.swift */; };
+		A1000000000000000000021F /* ActivityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000119 /* ActivityMonitor.swift */; };
+		A10000000000000000000220 /* DevStretchIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000011A /* DevStretchIntents.swift */; };
+		A10000000000000000000221 /* Automation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000118 /* Automation.swift */; };
+		A10000000000000000000222 /* ActivityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000119 /* ActivityMonitor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -68,6 +73,9 @@
 		A10000000000000000000115 /* AppStateMachineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateMachineTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000116 /* BreakSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakSchedule.swift; sourceTree = "<group>"; };
 		A10000000000000000000117 /* LaunchAtLoginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLoginManager.swift; sourceTree = "<group>"; };
+		A10000000000000000000118 /* Automation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Automation.swift; sourceTree = "<group>"; };
+		A10000000000000000000119 /* ActivityMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityMonitor.swift; sourceTree = "<group>"; };
+		A1000000000000000000011A /* DevStretchIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevStretchIntents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -117,6 +125,7 @@
 			children = (
 				A10000000000000000000101 /* DevStretchApp.swift */,
 				A10000000000000000000102 /* AppCoordinator.swift */,
+				A1000000000000000000011A /* DevStretchIntents.swift */,
                 B10000000000000000000005 /* UpdateManager.swift */,
 			);
 			path = App;
@@ -126,6 +135,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000103 /* AppStateMachine.swift */,
+				A10000000000000000000119 /* ActivityMonitor.swift */,
 				A10000000000000000000117 /* LaunchAtLoginManager.swift */,
 				A10000000000000000000104 /* NetworkMonitor.swift */,
 				A10000000000000000000105 /* NotificationManager.swift */,
@@ -139,6 +149,7 @@
 			children = (
 				A10000000000000000000107 /* Exercise.swift */,
 				A10000000000000000000116 /* BreakSchedule.swift */,
+				A10000000000000000000118 /* Automation.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -295,13 +306,16 @@
 			files = (
 				A10000000000000000000201 /* DevStretchApp.swift in Sources */,
 				A10000000000000000000202 /* AppCoordinator.swift in Sources */,
+				A10000000000000000000220 /* DevStretchIntents.swift in Sources */,
                 B10000000000000000000004 /* UpdateManager.swift in Sources */,
 				A10000000000000000000203 /* AppStateMachine.swift in Sources */,
+				A1000000000000000000021F /* ActivityMonitor.swift in Sources */,
 				A10000000000000000000204 /* NetworkMonitor.swift in Sources */,
 				A10000000000000000000205 /* NotificationManager.swift in Sources */,
 				A10000000000000000000206 /* RoutineStore.swift in Sources */,
 				A10000000000000000000207 /* Exercise.swift in Sources */,
 				A1000000000000000000021B /* BreakSchedule.swift in Sources */,
+				A1000000000000000000021E /* Automation.swift in Sources */,
 				A1000000000000000000021C /* LaunchAtLoginManager.swift in Sources */,
 				A10000000000000000000208 /* SessionWindowController.swift in Sources */,
 				A10000000000000000000209 /* SettingsWindowController.swift in Sources */,
@@ -323,11 +337,13 @@
 			files = (
 				A10000000000000000000215 /* AppStateMachineTests.swift in Sources */,
 				A10000000000000000000216 /* AppStateMachine.swift in Sources */,
+				A10000000000000000000222 /* ActivityMonitor.swift in Sources */,
 				A10000000000000000000217 /* NetworkMonitor.swift in Sources */,
 				A10000000000000000000218 /* NotificationManager.swift in Sources */,
 				A10000000000000000000219 /* RoutineStore.swift in Sources */,
 				A1000000000000000000021A /* Exercise.swift in Sources */,
 				A1000000000000000000021D /* BreakSchedule.swift in Sources */,
+				A10000000000000000000221 /* Automation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
