@@ -76,13 +76,16 @@ final class AppStateMachine: ObservableObject {
     var routine: RoutineDocument { state == .inSession ? sessionRoutine : routineStore.activeRoutine }
     @Published private(set) var currentExerciseIndex: Int = 0
     @Published private(set) var isOnWorkNetwork: Bool = false
+    private static let reconnectionGrace: TimeInterval = 30
+    @Published private(set) var reconnectUntil: Date?
+    var isReconnecting: Bool { reconnectUntil != nil }
     @Published private(set) var activeBreak: BreakWindow?
     @Published private(set) var isAtWork: Bool = false
 
     @Published private(set) var requiredInterfaces: [String: String] {
         didSet {
             defaults.set(requiredInterfaces, forKey: "gatewayInterfaces")
-            evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP)
+            evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP, allowReconnection: false)
         }
     }
 
@@ -94,7 +97,7 @@ final class AppStateMachine: ObservableObject {
         didSet {
             defaults.set(gateways, forKey: "workGateways")
             defaults.set(workGatewayIP, forKey: Self.workGatewayDefaultsKey)
-            evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP)
+            evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP, allowReconnection: false)
         }
     }
     var workGatewayIP: String { gateways.first ?? "" }
@@ -355,7 +358,7 @@ final class AppStateMachine: ObservableObject {
 
     func handleWake() {
         networkMonitor.refreshNow()
-        evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP)
+        evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP, allowReconnection: false)
         evaluateTick()
     }
 
@@ -365,9 +368,14 @@ final class AppStateMachine: ObservableObject {
         now = clock()
 
         // Check if we just entered or exited a scheduled break window while on the work network.
-        evaluateNetworkStatus(currentGateway: lastKnownGateway, updateTimestamp: false)
+        if isReconnecting {
+            networkMonitor.refreshNow()
+            evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP, updateTimestamp: false)
+        } else {
+            evaluateNetworkStatus(currentGateway: lastKnownGateway, updateTimestamp: false)
+        }
 
-        guard state == .countdown, isAtWork, let targetFireDate else { return }
+        guard state == .countdown, isAtWork, !isReconnecting, let targetFireDate else { return }
         let lastCheck = lastCountdownCheck
         lastCountdownCheck = now
         if let lastCheck, schedule.crossedTimeOff(from: lastCheck, to: now) {
@@ -392,7 +400,7 @@ final class AppStateMachine: ObservableObject {
             if liveTimersEnabled {
                 networkMonitor.refreshNow()
                 evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP)
-                guard state == .countdown, isAtWork else { return }
+                guard state == .countdown, isAtWork, !isReconnecting else { return }
             }
             transitionToAwaitingUser()
         }
@@ -400,7 +408,8 @@ final class AppStateMachine: ObservableObject {
 
     // MARK: - Internal State Transitions
 
-    func evaluateNetworkStatus(currentGateway: String?, updateTimestamp: Bool = true) {
+    func evaluateNetworkStatus(currentGateway: String?, updateTimestamp: Bool = true,
+                               allowReconnection: Bool = true) {
         if updateTimestamp {
             now = clock()
         }
@@ -408,7 +417,17 @@ final class AppStateMachine: ObservableObject {
 
         let detected = currentGateway?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let interfaceMatches = requiredInterfaces[detected].map { $0 == networkMonitor.interfaceName } ?? true
-        let networkMatched = gateways.contains(detected) && interfaceMatches
+        let confirmed = gateways.contains(detected) && interfaceMatches
+        let uncertain = detected.isEmpty || GatewayRoute.isTunnel(networkMonitor.interfaceName)
+        // Keep the original deadline and session through a brief route change.
+        // Repeated path events must never extend the initial grace period.
+        if !confirmed, isOnWorkNetwork, allowReconnection, uncertain {
+            if reconnectUntil == nil { reconnectUntil = now.addingTimeInterval(Self.reconnectionGrace) }
+            if let limit = reconnectUntil, now >= limit { reconnectUntil = nil }
+        } else if isReconnecting {
+            reconnectUntil = nil
+        }
+        let networkMatched = confirmed || isReconnecting
         if isOnWorkNetwork != networkMatched { isOnWorkNetwork = networkMatched }
 
         let matchingBreak = networkMatched
@@ -566,18 +585,18 @@ final class AppStateMachine: ObservableObject {
 
     private func updateTimerLifecycle() {
         guard liveTimersEnabled else { return }
-        let counting = state == .countdown && isAtWork
-        if counting, tickTimer?.timeInterval == 1, tickTimer?.isValid == true { return }
+        let needsTick = (state == .countdown && isAtWork) || isReconnecting
+        if needsTick, tickTimer?.timeInterval == 1, tickTimer?.isValid == true { return }
         stopTickTimer()
         guard isOnWorkNetwork else { return }
         let fireDate: Date
-        if counting {
+        if needsTick {
             fireDate = now.addingTimeInterval(1)
         } else {
             guard let next = schedule.nextChange(after: now, pauseEnd: pauseEnd) else { return }
             fireDate = next
         }
-        let timer = Timer(fire: fireDate, interval: counting ? 1 : 0, repeats: counting) { [weak self] _ in
+        let timer = Timer(fire: fireDate, interval: needsTick ? 1 : 0, repeats: needsTick) { [weak self] _ in
             Task { @MainActor in self?.evaluateTick() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -621,6 +640,7 @@ final class AppStateMachine: ObservableObject {
 
 extension AppStateMachine {
     var statusTitle: String {
+        if isReconnecting && state == .countdown { return "Checking work network" }
         if isIdle { return "Away from keyboard" }
         if state == .offWork && isOnWorkNetwork && !isOnScheduledBreak { return "Day off" }
         if isOnScheduledBreak && state != .inSession {
@@ -643,6 +663,7 @@ extension AppStateMachine {
     }
 
     var statusSubtitle: String {
+        if isReconnecting && state == .countdown { return "Reminders will wait for your work network." }
         if isIdle { return "Countdown restarts when you return." }
         if isPaused, let end = pauseEnd { return "Resumes " + end.formatted(date: .abbreviated, time: .shortened) }
         if state == .offWork && isOnWorkNetwork && !isOnScheduledBreak { return "Reminders are off today." }
@@ -691,6 +712,7 @@ extension AppStateMachine {
     }
 
     var menuBarCountdownText: String {
+        if isReconnecting && state == .countdown && remainingSeconds == 0 { return "…" }
         if isIdle { return "Idle" }
         if isOnScheduledBreak && state != .inSession {
             return "Break"

@@ -88,7 +88,7 @@ private struct GeneralSettings: View {
             }
             Section("Work network") {
                 HStack {
-                    Text(stateMachine.workGatewayIP.isEmpty ? "Not configured" : stateMachine.isOnWorkNetwork ? "Connected" : "Away")
+                    Text(stateMachine.workGatewayIP.isEmpty ? "Not configured" : stateMachine.isReconnecting ? "Reconnecting…" : stateMachine.isOnWorkNetwork ? "Connected" : "Away")
                     Spacer()
                     Button("Use Current Network") { stateMachine.useCurrentGatewayAsWorkIP() }
                         .disabled(networkMonitor.currentGatewayIP == nil || stateMachine.gateways.contains(networkMonitor.currentGatewayIP ?? ""))

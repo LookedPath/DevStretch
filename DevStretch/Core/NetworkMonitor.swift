@@ -3,6 +3,29 @@ import Foundation
 import Network
 import SystemConfiguration
 
+struct GatewayRoute: Equatable {
+    let gateway: String
+    let interface: String?
+
+    static func isTunnel(_ name: String?) -> Bool {
+        guard let name else { return false }
+        return ["utun", "tun", "tap", "ppp", "ipsec"].contains { name.hasPrefix($0) }
+    }
+
+    // Only keep the previous physical route if macOS still lists its router
+    // on that exact interface. A VPN address alone cannot establish continuity.
+    static func resolve(primary: GatewayRoute?, previous: GatewayRoute?,
+                        services: [[String: Any]]) -> GatewayRoute? {
+        guard primary == nil || isTunnel(primary?.interface),
+              let previous, let name = previous.interface, name.hasPrefix("en"),
+              services.contains(where: {
+                  ($0["InterfaceName"] as? String) == name &&
+                  ($0["Router"] as? String) == previous.gateway
+              }) else { return primary }
+        return previous
+    }
+}
+
 @MainActor
 protocol NetworkMonitoring: AnyObject {
     var currentGatewayIP: String? { get }
@@ -26,6 +49,8 @@ final class NetworkMonitor: ObservableObject, NetworkMonitoring {
         IPv4Address(value) != nil || IPv6Address(value) != nil
     }
 
+    private var lastPhysicalRoute: GatewayRoute?
+    private var pathKnown = false
     private let monitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "com.devstretch.networkmonitor", qos: .utility)
     private var followUpTask: Task<Void, Never>?
@@ -41,7 +66,11 @@ final class NetworkMonitor: ObservableObject, NetworkMonitoring {
     }
 
     func refreshNow() {
-        let route = Self.readRoute()
+        guard !pathKnown || isConnected else { return }
+        let route = Self.readRoute(previous: lastPhysicalRoute)
+        if let route, !GatewayRoute.isTunnel(route.interface) {
+            lastPhysicalRoute = route
+        }
         let gateway = route?.gateway
         if interfaceName != route?.interface { interfaceName = route?.interface }
         if currentGatewayIP != gateway {
@@ -53,9 +82,9 @@ final class NetworkMonitor: ObservableObject, NetworkMonitoring {
         monitor.pathUpdateHandler = { [weak self] path in
             let satisfied = (path.status == .satisfied)
 
-
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.pathKnown = true
                 self.isConnected = satisfied
                 if satisfied {
                     self.refreshNow()
@@ -82,7 +111,7 @@ final class NetworkMonitor: ObservableObject, NetworkMonitoring {
 
     /// Reads the active default gateway IP from macOS SystemConfiguration dynamic store.
     /// Works across Wi-Fi, Ethernet, and Thunderbolt docks without Location Services or SSID permissions.
-    nonisolated static func readRoute() -> (gateway: String, interface: String?)? {
+    nonisolated static func readRoute(previous: GatewayRoute?) -> GatewayRoute? {
         guard let store = SCDynamicStoreCreate(nil, "com.devstretch.gateway" as CFString, nil, nil) else {
             return nil
         }
@@ -92,15 +121,23 @@ final class NetworkMonitor: ObservableObject, NetworkMonitoring {
             "State:/Network/Global/IPv6" as CFString
         ]
 
+        var primary: GatewayRoute?
         for key in keys {
             if let value = SCDynamicStoreCopyValue(store, key) as? [String: Any],
                let router = value["Router"] as? String {
                 let trimmed = router.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
-                    return (trimmed, value["PrimaryInterface"] as? String)
+                    primary = GatewayRoute(gateway: trimmed, interface: value["PrimaryInterface"] as? String)
+                    break
                 }
             }
         }
-        return nil
+        guard previous != nil, primary == nil || GatewayRoute.isTunnel(primary?.interface) else {
+            return primary
+        }
+        let patterns = ["State:/Network/Service/[^/]+/IPv[46]"] as CFArray
+        let services = SCDynamicStoreCopyMultiple(store, nil, patterns) as? [String: [String: Any]]
+        return GatewayRoute.resolve(primary: primary, previous: previous,
+                                    services: services.map { Array($0.values) } ?? [])
     }
 }

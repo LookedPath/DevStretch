@@ -582,4 +582,91 @@ final class AppStateMachineTests: XCTestCase {
         time.addTimeInterval(30)
         XCTAssertEqual(makeMachine().targetFireDate, original)
     }
+
+    func testVPNSetupKeepsDeadlineAndDefersDueReminderUntilConfirmed() {
+        let m = makeMachine()
+        let deadline = m.targetFireDate
+        time.addTimeInterval(3595)
+        network.currentGatewayIP = nil
+        m.evaluateNetworkStatus(currentGateway: nil)
+        XCTAssertTrue(m.isReconnecting)
+        XCTAssertTrue(m.isAtWork)
+        time.addTimeInterval(10)
+        network.currentGatewayIP = "tunnel"
+        network.interfaceName = "utun4"
+        m.evaluateTick()
+        XCTAssertEqual(m.targetFireDate, deadline)
+        XCTAssertEqual(sender.reminderSendCount, 0)
+        network.currentGatewayIP = "work"
+        network.interfaceName = "en0"
+        m.evaluateTick()
+        m.evaluateTick()
+        XCTAssertFalse(m.isReconnecting)
+        XCTAssertEqual(m.state, .awaitingUser)
+        XCTAssertEqual(sender.reminderSendCount, 1)
+    }
+
+    func testTunnelEventsCannotExtendGraceIndefinitely() {
+        let m = makeMachine()
+        network.interfaceName = "utun2"
+        network.currentGatewayIP = "vpn"
+        m.evaluateNetworkStatus(currentGateway: "vpn")
+        time.addTimeInterval(29)
+        m.evaluateTick()
+        XCTAssertTrue(m.isReconnecting)
+        time.addTimeInterval(1)
+        m.evaluateTick()
+        XCTAssertFalse(m.isReconnecting)
+        XCTAssertEqual(m.state, .offWork)
+        XCTAssertNil(m.targetFireDate)
+        XCTAssertEqual(sender.reminderSendCount, 0)
+    }
+
+    func testReconnectionPreservesActiveExerciseButPhysicalDepartureClosesIt() {
+        let m = makeMachine()
+        var closed = 0
+        m.onCloseSessionWindow = { closed += 1 }
+        m.startSessionNow()
+        m.markCurrentExerciseComplete()
+        network.currentGatewayIP = nil
+        m.evaluateNetworkStatus(currentGateway: nil)
+        time.addTimeInterval(12)
+        network.currentGatewayIP = "work"
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .inSession)
+        XCTAssertEqual(m.currentExerciseIndex, 1)
+        XCTAssertEqual(closed, 0)
+        m.evaluateNetworkStatus(currentGateway: nil)
+        m.evaluateNetworkStatus(currentGateway: "home")
+        XCTAssertEqual(m.state, .offWork)
+        XCTAssertEqual(closed, 1)
+    }
+
+    func testNoGraceOnStartupOrAfterRemovingWorkGateway() {
+        network.currentGatewayIP = nil
+        let m = makeMachine()
+        XCTAssertFalse(m.isReconnecting)
+        XCTAssertFalse(m.isAtWork)
+        m.evaluateNetworkStatus(currentGateway: "work")
+        m.evaluateNetworkStatus(currentGateway: nil)
+        XCTAssertTrue(m.isReconnecting)
+        m.removeGateway("work")
+        XCTAssertEqual(m.state, .offWork)
+        XCTAssertFalse(m.isReconnecting)
+    }
+
+    func testVPNRequiresLivePhysicalGatewayAndInterface() {
+        let office = GatewayRoute(gateway: "10.1.1.1", interface: "en0")
+        let vpn = GatewayRoute(gateway: "10.2.2.2", interface: "utun0")
+        let home = GatewayRoute(gateway: "192.168.1.1", interface: "en0")
+        let active = [["InterfaceName": "en0", "Router": "10.1.1.1"]]
+        XCTAssertEqual(GatewayRoute.resolve(primary: vpn, previous: office, services: active), office)
+        XCTAssertEqual(GatewayRoute.resolve(primary: home, previous: office, services: active), home)
+        XCTAssertEqual(GatewayRoute.resolve(primary: vpn, previous: nil, services: active), vpn)
+        XCTAssertEqual(GatewayRoute.resolve(primary: vpn, previous: office, services: []), vpn)
+        for service in [["InterfaceName": "en1", "Router": "10.1.1.1"],
+                        ["InterfaceName": "en0", "Router": "192.168.1.1"]] {
+            XCTAssertEqual(GatewayRoute.resolve(primary: vpn, previous: office, services: [service]), vpn)
+        }
+    }
 }

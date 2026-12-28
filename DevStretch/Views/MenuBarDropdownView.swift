@@ -18,7 +18,7 @@ struct MenuBarDropdownView: View {
             Label(stateMachine.statusTitle, systemImage: stateMachine.menuBarIconName)
                 .font(.headline)
                 .foregroundStyle(.primary)
-            if stateMachine.state == .countdown && !stateMachine.isIdle {
+            if stateMachine.state == .countdown && !stateMachine.isIdle && !stateMachine.isReconnecting {
                 Text(stateMachine.formattedDetailedRemaining)
                     .font(.system(size: 30, weight: .medium, design: .rounded))
                     .monospacedDigit()

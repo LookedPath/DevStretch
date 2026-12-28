@@ -22,6 +22,8 @@ A native macOS 14+ menu bar app for guided desk stretches. It runs without a Doc
 
 The app compares the default router IP using SystemConfiguration and NWPathMonitor. General → Advanced lets you add multiple gateways manually, remove them, or restrict a gateway to the connected network interface. Two locations can share a router IP and interface, so a match cannot uniquely identify a location. The existing single-gateway setting migrates automatically.
 
+When a VPN takes over the default route, DevStretch checks whether macOS still reports the previous Wi-Fi or Ethernet gateway on the same interface. If the route disappears or a tunnel takes over without a verified match, DevStretch holds the current schedule and session for up to 30 seconds. Reminders wait for confirmation. A different physical gateway, an unconfirmed connection at wake, or an expired grace period ends the work session. Connecting to a VPN from outside work does not by itself start a grace period.
+
 ### Reminder behavior
 
 Only one reminder is active at a time. **Add 10 min** extends a countdown. **Snooze** replaces a due reminder or session with a new countdown. Pause for 30 minutes, an hour, until local midnight, or until resumed. Leaving work or entering a break clears the reminder. Returning starts a fresh interval unless a timed pause still applies.
