@@ -1,0 +1,15 @@
+DevStretch 2026.12.6 adds Working Hours and an optional Remind on any network mode for working from home or on the go, removes the extra popup after finishing a stretch, and fixes several Settings and History glitches.
+
+New features:
+- Remind on any network: Turn on Remind on any network in Settings → General to get stretch reminders on any Wi-Fi, Ethernet, phone hotspot, or offline—ideal for working from home, cafés, or travel.
+- Working hours: Limit reminders to your workday (including overnight shifts) in Settings → Schedule → Working hours. Reminders start automatically when your hours begin and stop when they end.
+
+Fixes & improvements:
+- No extra popup at the end of a stretch: Clicking Finish Session now closes the exercise window right away instead of opening a separate completion popup.
+- Clearer Focus setup: Settings → Schedule now explains how to connect macOS Focus to DevStretch, shows when a Focus hold is active, and includes a quick button to open Focus settings.
+- Full history list: Expanding Show all days in Settings → History now shows your entire history (both completed and skipped stretches) instead of stopping at the last 14 days.
+- Settings navigation & shortcut recording: Clicking links inside Settings now updates the selected toolbar tab, and closing Settings while recording a shortcut cleanly cancels recording.
+- More reliable exercise chimes: Quick back-to-back exercise chimes no longer cut out.
+
+Already using DevStretch? Choose Check for Updates… in the menu bar.
+Installing for the first time? Open DevStretch-v2026.12.6.dmg, drag DevStretch into Applications, eject the disk image, and launch the app from Applications. Requires macOS 14 or later on Apple Silicon or Intel.
