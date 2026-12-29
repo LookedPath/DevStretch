@@ -1,0 +1,11 @@
+DevStretch 2026.12.5 fixes the menu bar countdown after sleep, keeps your timer going through short lid closes, and makes held reminders easier to act on.
+
+Fixes & improvements:
+- Menu bar countdown after sleep: The time in the menu bar could lag behind the real countdown after waking your Mac (for example, showing 60m while the menu said 48m). It now updates right away.
+- Short sleeps keep your progress: Closing the lid for a few minutes no longer restarts your countdown from the beginning while Wi-Fi reconnects. DevStretch waits a moment for your work network to come back and continues where you left off.
+- Held reminders: When a stretch is due but held during a meeting, screen sharing or Focus, the menu now offers Snooze and Skip instead of Add 10 min.
+- Focus holds after restart: If you use the DevStretch Focus Filter (System Settings → Focus), reminders now stay held when DevStretch restarts while that Focus is on.
+- Lighter on battery: DevStretch checks for meetings and screen sharing less often in the background.
+
+Already using DevStretch? Choose Check for Updates… in the menu bar.
+Installing for the first time? Open DevStretch-v2026.12.5.dmg, drag DevStretch into Applications, eject the disk image, and launch the app from Applications. Requires macOS 14 or later on Apple Silicon or Intel.
