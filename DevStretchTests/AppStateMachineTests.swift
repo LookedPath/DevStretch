@@ -299,6 +299,7 @@ final class AppStateMachineTests: XCTestCase {
     private var time = Date(timeIntervalSince1970: 1_700_000_000)
     private var idle: TimeInterval = 0
     private var holds: Set<ReminderHoldReason> = []
+    private var holdQueries = 0
     private let network = MockNetworkMonitor(initialGateway: "work")
     private let sender = MockNotificationSender()
 
@@ -308,8 +309,39 @@ final class AppStateMachineTests: XCTestCase {
                                notificationManager: sender, defaults: testDefaults, calendar: calendar,
                                enableLiveTimers: false,
                                idleSeconds: { [unowned self] in self.idle },
-                               activeHolds: { [unowned self] in self.holds },
+                               activeHolds: { [unowned self] in
+                                   self.holdQueries += 1
+                                   return self.holds
+                               },
                                clock: { [unowned self] in self.time })
+    }
+
+    func testMenuBarLabelPublishesAfterNetworkReevaluation() {
+        let m = makeMachine()
+        XCTAssertEqual(m.menuBarCountdownText, "60m")
+        var changes = 0
+        let c = m.objectWillChange.sink { _ in changes += 1 }
+        time.addTimeInterval(12 * 60)
+        m.evaluateNetworkStatus(currentGateway: "work")
+        m.evaluateTick()
+        XCTAssertEqual(m.menuBarCountdownText, "48m")
+        XCTAssertGreaterThan(changes, 0)
+        c.cancel()
+    }
+
+    func testHoldSnapshotCachesQueriesAcrossPresentationReads() {
+        let m = makeMachine()
+        let baselineQueries = holdQueries
+        for _ in 0..<5 {
+            _ = m.menuBarCountdownText
+            _ = m.menuBarIconName
+            _ = m.statusTitle
+            _ = m.statusSubtitle
+            _ = m.isReminderHeld
+        }
+        XCTAssertEqual(holdQueries, baselineQueries)
+        m.evaluateTick()
+        XCTAssertEqual(holdQueries, baselineQueries + 1)
     }
 
     func testShowPreservesStepAndManualCloseRestoresDeadline() {
@@ -341,7 +373,51 @@ final class AppStateMachineTests: XCTestCase {
         time.addTimeInterval(4000)
         network.currentGatewayIP = nil
         m.handleWake()
+        XCTAssertEqual(m.state, .countdown); XCTAssertTrue(m.isReconnecting)
+        XCTAssertEqual(sender.reminderSendCount, 0)
+        time.addTimeInterval(31)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .offWork); XCTAssertEqual(sender.reminderSendCount, 0)
+    }
+
+    func testWakeReconnectsWithinGraceAndPreservesDeadline() {
+        let m = makeMachine()
+        let deadline = m.targetFireDate
+        time.addTimeInterval(600)
+        network.currentGatewayIP = nil
+        m.handleWake()
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertTrue(m.isReconnecting)
+
+        time.addTimeInterval(5)
+        network.currentGatewayIP = "work"
+        m.evaluateTick()
+        XCTAssertFalse(m.isReconnecting)
+        XCTAssertEqual(m.targetFireDate, deadline)
+        XCTAssertEqual(m.state, .countdown)
+    }
+
+    func testWakeOntoDifferentNetworkTransitionsOffWorkImmediately() {
+        let m = makeMachine()
+        time.addTimeInterval(600)
+        network.currentGatewayIP = "home"
+        m.handleWake()
         XCTAssertEqual(m.state, .offWork)
+        XCTAssertEqual(sender.reminderSendCount, 0)
+    }
+
+    func testOvernightWakeWithSlowNetworkStartsFreshIntervalOnReconnect() {
+        let m = makeMachine()
+        time.addTimeInterval(16 * 3600)
+        network.currentGatewayIP = nil
+        m.handleWake()
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertTrue(m.isReconnecting)
+        XCTAssertEqual(sender.reminderSendCount, 0)
+
+        network.currentGatewayIP = "work"
+        m.evaluateTick()
+        XCTAssertEqual(m.remainingSeconds, 3600)
         XCTAssertEqual(sender.reminderSendCount, 0)
     }
 

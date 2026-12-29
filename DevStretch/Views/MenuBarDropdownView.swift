@@ -52,16 +52,16 @@ struct MenuBarDropdownView: View {
 
             HStack {
                 switch stateMachine.state {
+                case .countdown where stateMachine.isReminderHeld:
+                    Button("Snooze \(stateMachine.snoozeMinutes)m") { stateMachine.snooze() }
+                    Button("Skip") { stateMachine.skip() }
+                    Spacer()
+                    pauseMenu
                 case .countdown:
                     Button("Add 10 min") { stateMachine.extendCountdown() }
                     Spacer()
                     pauseMenu
                 case .awaitingUser:
-                    Button("Snooze \(stateMachine.snoozeMinutes)m") { stateMachine.snooze() }
-                    Button("Skip") { stateMachine.skip() }
-                    Spacer()
-                    pauseMenu
-                case .countdown where stateMachine.isReminderHeld:
                     Button("Snooze \(stateMachine.snoozeMinutes)m") { stateMachine.snooze() }
                     Button("Skip") { stateMachine.skip() }
                     Spacer()

@@ -3,7 +3,6 @@ import CoreAudio
 import CoreGraphics
 import CoreMediaIO
 import Foundation
-import Intents
 
 enum ReminderHoldReason: String, Equatable, Sendable {
     case meeting = "In a meeting"
@@ -14,37 +13,27 @@ enum ReminderHoldReason: String, Equatable, Sendable {
 @MainActor
 final class SystemActivityDetector: ObservableObject {
     static let shared = SystemActivityDetector()
+    private static let focusFilterHeldKey = "focusFilterHeld"
 
-    @Published private(set) var focusFilterHeld = false
+    @Published private(set) var focusFilterHeld: Bool
     @Published private(set) var automationFocusHeld = false
-    @Published private(set) var systemDNDActive = false
-
-    private var cancellables = Set<AnyCancellable>()
 
     var changePublisher: AnyPublisher<Void, Never> {
-        Publishers.Merge3(
+        Publishers.Merge(
             $focusFilterHeld.dropFirst().map { _ in () },
-            $automationFocusHeld.dropFirst().map { _ in () },
-            $systemDNDActive.dropFirst().map { _ in () }
+            $automationFocusHeld.dropFirst().map { _ in () }
         )
         .eraseToAnyPublisher()
     }
 
     init() {
-        let center = DistributedNotificationCenter.default()
-        center.publisher(for: Notification.Name("_NSDoNotDisturbEnabledNotification"))
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.systemDNDActive = true }
-            .store(in: &cancellables)
-        center.publisher(for: Notification.Name("_NSDoNotDisturbDisabledNotification"))
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.systemDNDActive = false }
-            .store(in: &cancellables)
+        focusFilterHeld = UserDefaults.standard.bool(forKey: Self.focusFilterHeldKey)
     }
 
     func setFocusFilterHeld(_ held: Bool) {
         if focusFilterHeld != held {
             focusFilterHeld = held
+            UserDefaults.standard.set(held, forKey: Self.focusFilterHeldKey)
         }
     }
 
@@ -56,9 +45,7 @@ final class SystemActivityDetector: ObservableObject {
 
     func activeReasons() -> Set<ReminderHoldReason> {
         var reasons = Set<ReminderHoldReason>()
-        let inFocusCenter = INFocusStatusCenter.default.authorizationStatus == .authorized
-            && INFocusStatusCenter.default.focusStatus.isFocused == true
-        if focusFilterHeld || automationFocusHeld || systemDNDActive || inFocusCenter {
+        if focusFilterHeld || automationFocusHeld {
             reasons.insert(.focusMode)
         }
         if Self.isCameraRunning() || Self.isMicrophoneRunning() {

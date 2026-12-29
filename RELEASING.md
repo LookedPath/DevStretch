@@ -13,9 +13,28 @@ The tag workflow builds a universal macOS 14+ ZIP, signs it and its update feed 
 
 Use `vYYYY.MM.N` with a zero-padded month. Each month starts at `.1` and subsequent releases increment by one. For example, `v2026.12.1` is followed by `v2026.12.2` and January starts at `v2027.01.1`. The workflow rejects skipped or repeated numbers and older months. The app displays the version without the v. Sparkle compares numeric bundle builds such as `2027.1.1`. The two-digit CFBundleVersion revision allows up to 99 releases per month.
 
-Optionally commit plain text release notes in `releases/v2026.09.1.txt` before tagging. These appear in both the signed feed and GitHub release. Otherwise GitHub generates release notes and Sparkle shows a brief message.
+### Write the release notes
+
+Before tagging, always commit a plain-text `releases/vYYYY.MM.N.txt`. The same text is shown in both the GitHub release and Sparkle's in-app update window, so write it once for people who use the app. Without this file, GitHub publishes a technical commit list and Sparkle shows only a brief generic message.
+
+- **Audience and tone:** Non-technical, plain, and friendly. Use short sentences that explain what changed and what was fixed from the user's point of view—what they will notice and where to find it (for example, "Settings → Schedule"). Describe bugs by their symptom (for example, "The menu bar countdown could show the wrong time after waking your Mac"), not their internal cause.
+- **What to leave out:** Class, function, file, or variable names; internal terms (state machine, publisher, snapshot, grace period, observer, refactor); commit hashes, PR or issue numbers; test, build, or CI changes; and internal-only changes with no user-visible effect.
+- **Format:** Plain text only—no Markdown headings, links, or code formatting, because Sparkle displays the file as-is. Use `-` bullets.
+- **Structure** (following `releases/v2026.12.4.txt`):
+  1. A one-sentence summary starting with `DevStretch YYYY.MM.N …`.
+  2. A `New features:` section (omit if there are none), with each bullet written as `Name: what it does and where to find it`.
+  3. A `Fixes & improvements:` section, with each bullet explaining what used to go wrong and what happens now.
+  4. The closing two lines:
+     - `Already using DevStretch? Choose Check for Updates… in the menu bar.`
+     - `Installing for the first time? Open DevStretch-vYYYY.MM.N.dmg, drag DevStretch into Applications, eject the disk image, and launch the app from Applications. Requires macOS 14 or later on Apple Silicon or Intel.`
+- **Example:**
+  - Bad: "Fixed silent cache update in updateTimerLifecycle() so objectWillChange fires."
+  - Good: "The menu bar countdown now stays in sync with the dropdown after your Mac wakes from sleep."
+
+Before tagging, read the file back as a user: would someone who has never seen the code understand every line?
 
 ```sh
+# releases/v2026.09.1.txt must exist and be committed (see above)
 swift test
 python3 -m unittest discover -s scripts
 git status

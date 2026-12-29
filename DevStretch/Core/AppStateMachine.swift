@@ -145,18 +145,22 @@ final class AppStateMachine: ObservableObject {
     private var idleSince: Date?
     private let idleSeconds: () -> TimeInterval
     private let activeHolds: () -> Set<ReminderHoldReason>
+    private var holdSnapshot: Set<ReminderHoldReason> = []
     var isIdle: Bool { idleSince != nil && state == .countdown }
 
+    private func refreshHoldSnapshot() {
+        holdSnapshot = isAtWork ? activeHolds() : []
+    }
+
     var activeHoldReason: ReminderHoldReason? {
-        let reasons = activeHolds()
-        if holdDuringScreenSharing, reasons.contains(.screenSharing) { return .screenSharing }
-        if holdDuringMeetings, reasons.contains(.meeting) { return .meeting }
-        if holdDuringFocus, reasons.contains(.focusMode) { return .focusMode }
+        if holdDuringScreenSharing, holdSnapshot.contains(.screenSharing) { return .screenSharing }
+        if holdDuringMeetings, holdSnapshot.contains(.meeting) { return .meeting }
+        if holdDuringFocus, holdSnapshot.contains(.focusMode) { return .focusMode }
         return nil
     }
 
     var isReminderHeld: Bool {
-        guard isAtWork, activeHoldReason != nil else { return false }
+        guard isAtWork, state == .countdown || state == .awaitingUser, activeHoldReason != nil else { return false }
         if state == .awaitingUser { return true }
         return state == .countdown && !isReconnecting && !isIdle && remainingSeconds <= 0
     }
@@ -416,6 +420,7 @@ final class AppStateMachine: ObservableObject {
         bindObservers(enableLiveTimers: enableLiveTimers)
         evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP)
         if state == .offWork || state == .paused { notificationManager.clearReminderNotifications() }
+        refreshHoldSnapshot()
     }
 
     deinit {
@@ -659,7 +664,8 @@ final class AppStateMachine: ObservableObject {
 
     func handleWake() {
         networkMonitor.refreshNow()
-        evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP, allowReconnection: false)
+        // Reuse the 30s reconnection grace so brief Wi-Fi reassociation after sleep keeps the countdown.
+        evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP, allowReconnection: true)
         evaluateTick()
     }
 
@@ -679,6 +685,7 @@ final class AppStateMachine: ObservableObject {
         } else {
             evaluateNetworkStatus(currentGateway: lastKnownGateway, updateTimestamp: false)
         }
+        refreshHoldSnapshot()
 
         guard (state == .countdown || state == .awaitingUser), isAtWork, !isReconnecting else { return }
         let lastCheck = lastCountdownCheck
@@ -957,7 +964,7 @@ final class AppStateMachine: ObservableObject {
 
     private func updateTimerLifecycle() {
         stopTickTimer()
-        lastPublishedMenuText = menuBarCountdownText
+        publishMenuCountdownIfNeeded()
         guard liveTimersEnabled, isOnWorkNetwork else { return }
         let fireDate: Date
         let tolerance: TimeInterval
@@ -1050,14 +1057,20 @@ final class AppStateMachine: ObservableObject {
             }
             .store(in: &cancellables)
 
-        NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.didWakeNotification)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.handleWake()
-            }
-            .store(in: &cancellables)
+        for notification in [
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ] {
+            NSWorkspace.shared.notificationCenter
+                .publisher(for: notification)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.handleWake()
+                }
+                .store(in: &cancellables)
+        }
     }
 }
 
