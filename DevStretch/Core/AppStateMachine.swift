@@ -40,6 +40,8 @@ final class AppStateMachine: ObservableObject {
     private var suppressedBannerForHold: Bool = false
 
     static let workGatewayDefaultsKey = "workGatewayIP"
+    static let allowAnyNetworkDefaultsKey = "allowAnyNetwork"
+    static let workingHoursDefaultsKey = "workingHours"
     static let intervalMinutesDefaultsKey = "intervalMinutes"
     static let breakWindowsDefaultsKey = "breakWindows"
     @Published var repeatReminderEnabled: Bool {
@@ -243,6 +245,20 @@ final class AppStateMachine: ObservableObject {
         return grouped.keys.sorted(by: >).map { ($0, grouped[$0]?.count ?? 0) }
     }
 
+    var allDailyActivity: [DailyStretchSummary] {
+        let completedByDay = Dictionary(grouping: history) { calendar.startOfDay(for: $0) }
+        let skippedByDay = Dictionary(grouping: skippedHistory) { calendar.startOfDay(for: $0) }
+        let allDays = Set(completedByDay.keys).union(skippedByDay.keys)
+        return allDays.sorted(by: >).map { day in
+            DailyStretchSummary(
+                day: day,
+                completed: completedByDay[day]?.count ?? 0,
+                skipped: skippedByDay[day]?.count ?? 0,
+                isWorkDay: schedule.isWorkingDay(day)
+            )
+        }
+    }
+
     @Published private(set) var state: AppWorkflowState = .offWork
     @Published private(set) var targetFireDate: Date?
     private(set) var now: Date = Date()
@@ -328,6 +344,22 @@ final class AppStateMachine: ObservableObject {
         }
     }
 
+    @Published var allowAnyNetwork: Bool {
+        didSet {
+            defaults.set(allowAnyNetwork, forKey: Self.allowAnyNetworkDefaultsKey)
+            evaluateNetworkStatus(currentGateway: networkMonitor.currentGatewayIP, allowReconnection: false)
+        }
+    }
+
+    @Published var workingHours: WorkingHoursWindow {
+        didSet {
+            if let encoded = try? JSONEncoder().encode(workingHours) {
+                defaults.set(encoded, forKey: Self.workingHoursDefaultsKey)
+            }
+            evaluateNetworkStatus(currentGateway: lastKnownGateway)
+        }
+    }
+
     @Published var breakWindows: [BreakWindow] {
         didSet {
             if let encoded = try? JSONEncoder().encode(breakWindows) {
@@ -338,7 +370,6 @@ final class AppStateMachine: ObservableObject {
     }
 
     var onPresentSessionWindow: (() -> Void)?
-    var onSessionFinished: (() -> Void)?
     var onCloseSessionWindow: (() -> Void)?
 
     let routineStore: RoutineStore
@@ -349,7 +380,7 @@ final class AppStateMachine: ObservableObject {
     private let clock: () -> Date
 
     private var schedule: ReminderSchedule {
-        ReminderSchedule(days: workDays, breaks: breakWindows, calendar: calendar)
+        ReminderSchedule(days: workDays, workingHours: workingHours, breaks: breakWindows, calendar: calendar)
     }
     private var lastCountdownCheck: Date?
     private var tickTimer: Timer?
@@ -399,6 +430,14 @@ final class AppStateMachine: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let storedInterval = defaults.integer(forKey: Self.intervalMinutesDefaultsKey)
 
+        self.allowAnyNetwork = defaults.bool(forKey: Self.allowAnyNetworkDefaultsKey)
+        if let data = defaults.data(forKey: Self.workingHoursDefaultsKey),
+           let decoded = try? JSONDecoder().decode(WorkingHoursWindow.self, from: data) {
+            self.workingHours = decoded
+        } else {
+            self.workingHours = .defaultWorkingHours
+        }
+
         if let data = defaults.data(forKey: Self.breakWindowsDefaultsKey),
            let decoded = try? JSONDecoder().decode([BreakWindow].self, from: data),
            !decoded.isEmpty {
@@ -431,6 +470,14 @@ final class AppStateMachine: ObservableObject {
 
     var isOnScheduledBreak: Bool {
         isOnWorkNetwork && activeBreak != nil
+    }
+
+    var needsNetworkSetup: Bool {
+        !allowAnyNetwork && workGatewayIP.isEmpty
+    }
+
+    var isOutsideWorkingHours: Bool {
+        isOnWorkNetwork && schedule.isWorkingDay(now) && !schedule.isWithinWorkingHours(now)
     }
 
     @Published private(set) var countdownLength: TimeInterval = 3600
@@ -759,32 +806,42 @@ final class AppStateMachine: ObservableObject {
         lastKnownGateway = currentGateway
 
         let detected = currentGateway?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let interfaceMatches = requiredInterfaces[detected].map { $0 == networkMonitor.interfaceName } ?? true
-        let expectedMAC = requiredMACs[detected].flatMap(NetworkMonitor.normalizeMAC)
-        let actualMAC = networkMonitor.gatewayMAC.flatMap(NetworkMonitor.normalizeMAC)
-        let macMatches = expectedMAC.map { actualMAC == $0 } ?? true
-        let macPending = expectedMAC != nil && actualMAC == nil
-        let confirmed = gateways.contains(detected) && interfaceMatches && macMatches
-        let uncertain = detected.isEmpty
-            || GatewayRoute.isTunnel(networkMonitor.interfaceName)
-            || (gateways.contains(detected) && interfaceMatches && macPending)
-        // Keep the original deadline and session through a brief route change or pending ARP lookup.
-        // Repeated path events must never extend the initial grace period.
-        if !confirmed, isOnWorkNetwork, allowReconnection, uncertain {
-            if reconnectUntil == nil { reconnectUntil = now.addingTimeInterval(Self.reconnectionGrace) }
-            if let limit = reconnectUntil, now >= limit { reconnectUntil = nil }
-        } else if isReconnecting {
-            reconnectUntil = nil
+        let uncertain: Bool
+        let networkMatched: Bool
+        if allowAnyNetwork {
+            if isReconnecting { reconnectUntil = nil }
+            uncertain = false
+            networkMatched = true
+        } else {
+            let interfaceMatches = requiredInterfaces[detected].map { $0 == networkMonitor.interfaceName } ?? true
+            let expectedMAC = requiredMACs[detected].flatMap(NetworkMonitor.normalizeMAC)
+            let actualMAC = networkMonitor.gatewayMAC.flatMap(NetworkMonitor.normalizeMAC)
+            let macMatches = expectedMAC.map { actualMAC == $0 } ?? true
+            let macPending = expectedMAC != nil && actualMAC == nil
+            let confirmed = gateways.contains(detected) && interfaceMatches && macMatches
+            uncertain = detected.isEmpty
+                || GatewayRoute.isTunnel(networkMonitor.interfaceName)
+                || (gateways.contains(detected) && interfaceMatches && macPending)
+            // Keep the original deadline and session through a brief route change or pending ARP lookup.
+            // Repeated path events must never extend the initial grace period.
+            if !confirmed, isOnWorkNetwork, allowReconnection, uncertain {
+                if reconnectUntil == nil { reconnectUntil = now.addingTimeInterval(Self.reconnectionGrace) }
+                if let limit = reconnectUntil, now >= limit { reconnectUntil = nil }
+            } else if isReconnecting {
+                reconnectUntil = nil
+            }
+            networkMatched = confirmed || isReconnecting
         }
-        let networkMatched = confirmed || isReconnecting
         if isOnWorkNetwork != networkMatched { isOnWorkNetwork = networkMatched }
 
-        let matchingBreak = networkMatched
+        let workingDay = schedule.isWorkingDay(now)
+        let withinWorkingHours = schedule.isWithinWorkingHours(now)
+        let matchingBreak = (networkMatched && workingDay && withinWorkingHours)
             ? schedule.activeBreak(at: now)
             : nil
         if activeBreak != matchingBreak { activeBreak = matchingBreak }
 
-        let effectiveAtWork = networkMatched && matchingBreak == nil && schedule.isWorkingDay(now)
+        let effectiveAtWork = networkMatched && workingDay && withinWorkingHours && matchingBreak == nil
         if let end = pauseEnd, end <= now {
             pauseEnd = nil
             if isPaused && effectiveAtWork {
@@ -795,7 +852,7 @@ final class AppStateMachine: ObservableObject {
 
         // DHCP and ARP can still be resolving at login. Wait for a known route before
         // deciding if the saved reminder belongs to this work period.
-        if pendingRestore != nil, !detected.isEmpty, !uncertain, !effectiveAtWork {
+        if pendingRestore != nil, (allowAnyNetwork || (!detected.isEmpty && !uncertain)), !effectiveAtWork {
             forgetReminder()
         }
         if effectiveAtWork {
@@ -840,7 +897,6 @@ final class AppStateMachine: ObservableObject {
         } else {
             transitionToOffWork()
         }
-        onSessionFinished?()
     }
 
     private func forgetReminder() {
@@ -1081,7 +1137,8 @@ extension AppStateMachine {
         if isReconnecting && state == .countdown { return "Checking work network" }
         if isReminderHeld { return "Reminder held" }
         if isIdle { return "Away from keyboard" }
-        if state == .offWork && isOnWorkNetwork && !isOnScheduledBreak { return "Day off" }
+        if state == .offWork && isOnWorkNetwork && !schedule.isWorkingDay(now) { return "Day off" }
+        if state == .offWork && isOutsideWorkingHours { return "Outside working hours" }
         if isOnScheduledBreak && state != .inSession {
             return "On Break"
         }
@@ -1090,7 +1147,7 @@ extension AppStateMachine {
         }
         switch state {
         case .offWork:
-            return workGatewayIP.isEmpty ? "Welcome to DevStretch" : "Off Work"
+            return needsNetworkSetup ? "Welcome to DevStretch" : "Off Work"
         case .paused, .countdown:
             return "Next stretch"
         case .awaitingUser:
@@ -1106,7 +1163,10 @@ extension AppStateMachine {
         if isReminderHeld, let reason = activeHoldReason { return "\(reason.rawValue) · will remind when free" }
         if isIdle { return "Countdown restarts when you return." }
         if isPaused, let end = pauseEnd { return "Resumes " + end.formatted(date: .abbreviated, time: .shortened) }
-        if state == .offWork && isOnWorkNetwork && !isOnScheduledBreak { return "Reminders are off today." }
+        if state == .offWork && isOnWorkNetwork && !schedule.isWorkingDay(now) { return "Reminders are off today." }
+        if state == .offWork && isOutsideWorkingHours {
+            return "Working hours · \(workingHours.formattedStartTime)–\(workingHours.formattedEndTime)"
+        }
         if let activeBreak, isOnScheduledBreak && state != .inSession {
             let label = activeBreak.name.trimmingCharacters(in: .whitespacesAndNewlines)
             let prefix = label.isEmpty ? "Break" : label
@@ -1118,7 +1178,7 @@ extension AppStateMachine {
         }
         switch state {
         case .offWork:
-            if workGatewayIP.isEmpty {
+            if needsNetworkSetup {
                 return "Set your work network to enable reminders."
             }
             let detected = networkMonitor.currentGatewayIP ?? "none"

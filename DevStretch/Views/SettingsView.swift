@@ -51,6 +51,8 @@ struct SettingsView: View {
         let idleEnabled: Bool
         let recordHistory: Bool
         let gateways: [String]
+        let allowAnyNetwork: Bool
+        let workingHours: WorkingHoursWindow
         let requiredInterfaces: [String: String]
         let requiredMACs: [String: String]
         let intervalMinutes: Int
@@ -83,6 +85,8 @@ struct SettingsView: View {
             idleEnabled: stateMachine.idleEnabled,
             recordHistory: stateMachine.recordHistory,
             gateways: stateMachine.gateways,
+            allowAnyNetwork: stateMachine.allowAnyNetwork,
+            workingHours: stateMachine.workingHours,
             requiredInterfaces: stateMachine.requiredInterfaces,
             requiredMACs: stateMachine.requiredMACs,
             intervalMinutes: stateMachine.intervalMinutes,
@@ -176,58 +180,73 @@ private struct GeneralSettings: View {
                 }
             }
             Section("Work network") {
-                HStack {
-                    Text(stateMachine.workGatewayIP.isEmpty ? "Not configured" : stateMachine.isReconnecting ? "Reconnecting…" : stateMachine.isOnWorkNetwork ? "Connected" : "Away")
-                    Spacer()
-                    Button("Use Current Network") { stateMachine.useCurrentGatewayAsWorkIP() }
-                        .disabled(networkMonitor.currentGatewayIP == nil || stateMachine.gateways.contains(networkMonitor.currentGatewayIP ?? ""))
-                }
-                DisclosureGroup("Advanced") {
-                    Text("Current gateway \(networkMonitor.currentGatewayIP ?? "unavailable")")
-                    Text("Router MAC \(networkMonitor.gatewayMAC ?? "unavailable")")
-                        .font(.caption).foregroundStyle(.secondary).monospaced()
-                    ForEach(stateMachine.gateways, id: \.self) { gateway in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(gateway).monospaced()
-                                Spacer()
-                                Button("Remove") { stateMachine.removeGateway(gateway) }
-                            }
-                            HStack(spacing: 8) {
-                                if let name = stateMachine.requiredInterfaces[gateway] {
-                                    Button("Allow any interface (\(name))") {
-                                        stateMachine.restrictToCurrentInterface(gateway, enabled: false)
-                                    }
-                                    .controlSize(.small)
-                                } else if gateway == networkMonitor.currentGatewayIP, let name = networkMonitor.interfaceName {
-                                    Button("Limit to \(name)") { stateMachine.restrictToCurrentInterface(gateway, enabled: true) }
-                                        .controlSize(.small)
+                Toggle("Remind on any network", isOn: $stateMachine.allowAnyNetwork)
+                if stateMachine.allowAnyNetwork {
+                    Text("Reminders run on any Wi-Fi, Ethernet, hotspot, or offline, following your working days, working hours, and breaks.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if !stateMachine.workingHours.isEnabled {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Working hours are currently unrestricted.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Set Working Hours…") { navigation.page = .schedule }
+                                .controlSize(.small)
+                        }
+                    }
+                } else {
+                    HStack {
+                        Text(stateMachine.workGatewayIP.isEmpty ? "Not configured" : stateMachine.isReconnecting ? "Reconnecting…" : stateMachine.isOnWorkNetwork ? "Connected" : "Away")
+                        Spacer()
+                        Button("Use Current Network") { stateMachine.useCurrentGatewayAsWorkIP() }
+                            .disabled(networkMonitor.currentGatewayIP == nil || stateMachine.gateways.contains(networkMonitor.currentGatewayIP ?? ""))
+                    }
+                    DisclosureGroup("Advanced") {
+                        Text("Current gateway \(networkMonitor.currentGatewayIP ?? "unavailable")")
+                        Text("Router MAC \(networkMonitor.gatewayMAC ?? "unavailable")")
+                            .font(.caption).foregroundStyle(.secondary).monospaced()
+                        ForEach(stateMachine.gateways, id: \.self) { gateway in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(gateway).monospaced()
+                                    Spacer()
+                                    Button("Remove") { stateMachine.removeGateway(gateway) }
                                 }
-                                if let mac = stateMachine.requiredMACs[gateway] {
-                                    Button("Allow any MAC (\(mac))") {
-                                        stateMachine.restrictToCurrentMAC(gateway, enabled: false)
-                                    }
-                                    .controlSize(.small)
-                                } else if gateway == networkMonitor.currentGatewayIP, let mac = networkMonitor.gatewayMAC {
-                                    Button("Lock to router \(mac)") { stateMachine.restrictToCurrentMAC(gateway, enabled: true) }
+                                HStack(spacing: 8) {
+                                    if let name = stateMachine.requiredInterfaces[gateway] {
+                                        Button("Allow any interface (\(name))") {
+                                            stateMachine.restrictToCurrentInterface(gateway, enabled: false)
+                                        }
                                         .controlSize(.small)
+                                    } else if gateway == networkMonitor.currentGatewayIP, let name = networkMonitor.interfaceName {
+                                        Button("Limit to \(name)") { stateMachine.restrictToCurrentInterface(gateway, enabled: true) }
+                                            .controlSize(.small)
+                                    }
+                                    if let mac = stateMachine.requiredMACs[gateway] {
+                                        Button("Allow any MAC (\(mac))") {
+                                            stateMachine.restrictToCurrentMAC(gateway, enabled: false)
+                                        }
+                                        .controlSize(.small)
+                                    } else if gateway == networkMonitor.currentGatewayIP, let mac = networkMonitor.gatewayMAC {
+                                        Button("Lock to router \(mac)") { stateMachine.restrictToCurrentMAC(gateway, enabled: true) }
+                                            .controlSize(.small)
+                                    }
                                 }
                             }
                         }
+                        HStack {
+                            let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
+                            TextField("Gateway IP", text: $address)
+                            Button("Add") { stateMachine.addGateway(trimmedAddress); address = "" }
+                                .disabled(!NetworkMonitor.validGateway(trimmedAddress) || stateMachine.gateways.contains(trimmedAddress))
+                        }
+                        if stateMachine.gateways.contains(where: { NetworkMonitor.isLinkLocal($0) && stateMachine.requiredInterfaces[$0] == nil }) {
+                            Text("Link-local IPv6 gateway addresses (fe80::) are shared across many networks. Limit them to a specific interface if possible.")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                     }
-                    HStack {
-                        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
-                        TextField("Gateway IP", text: $address)
-                        Button("Add") { stateMachine.addGateway(trimmedAddress); address = "" }
-                            .disabled(!NetworkMonitor.validGateway(trimmedAddress) || stateMachine.gateways.contains(trimmedAddress))
-                    }
-                    if stateMachine.gateways.contains(where: { NetworkMonitor.isLinkLocal($0) && stateMachine.requiredInterfaces[$0] == nil }) {
-                        Text("Link-local IPv6 gateway addresses (fe80::) are shared across many networks. Limit them to a specific interface if possible.")
-                            .font(.caption).foregroundStyle(.orange)
-                    }
+                    Text("DevStretch automatically pins the router hardware (MAC) address when available so a home router with the same IP does not match.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("DevStretch automatically pins the router hardware (MAC) address when available so a home router with the same IP does not match.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Notifications") {
                 HStack {
@@ -328,6 +347,7 @@ private struct GeneralSettings: View {
 
 private struct ScheduleSettings: View {
     @ObservedObject var stateMachine: AppStateMachine
+    @ObservedObject private var activityDetector = SystemActivityDetector.shared
     @State private var custom = false
     private let presets = [15, 30, 45, 60, 90]
 
@@ -354,6 +374,51 @@ private struct ScheduleSettings: View {
                 }
                 if stateMachine.workDays.isEmpty { Text("Automatic reminders are off.").foregroundStyle(.orange) }
             }
+            Section("Working hours") {
+                Toggle("Limit reminders to working hours", isOn: $stateMachine.workingHours.isEnabled)
+                if stateMachine.workingHours.isEnabled {
+                    HStack(spacing: 8) {
+                        Text("Start")
+                        DatePicker(
+                            "Start",
+                            selection: Binding<Date>(
+                                get: { stateMachine.workingHours.startDate() },
+                                set: { newDate in
+                                    var updated = stateMachine.workingHours
+                                    updated.updateStart(from: newDate)
+                                    stateMachine.workingHours = updated
+                                }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .labelsHidden()
+                        .frame(width: 82)
+                        Text("to")
+                            .foregroundStyle(.secondary)
+                        Text("End")
+                        DatePicker(
+                            "End",
+                            selection: Binding<Date>(
+                                get: { stateMachine.workingHours.endDate() },
+                                set: { newDate in
+                                    var updated = stateMachine.workingHours
+                                    updated.updateEnd(from: newDate)
+                                    stateMachine.workingHours = updated
+                                }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+                        .labelsHidden()
+                        .frame(width: 82)
+                    }
+                    if !stateMachine.workingHours.isValidRange {
+                        Text("Choose different start and end times. Equal times disable working hours.")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
+                }
+                Text("Reminders start automatically when working hours begin and stop when they end, including overnight shifts.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Reminders") {
                 Stepper("Snooze · \(stateMachine.snoozeMinutes) min", value: $stateMachine.snoozeMinutes, in: 1...120)
                 Toggle("Repeat unanswered reminders", isOn: $stateMachine.repeatReminderEnabled)
@@ -379,6 +444,24 @@ private struct ScheduleSettings: View {
                 Toggle("Meetings (camera or microphone active)", isOn: $stateMachine.holdDuringMeetings)
                 Toggle("Screen sharing & mirrored displays", isOn: $stateMachine.holdDuringScreenSharing)
                 Toggle("Focus / Do Not Disturb", isOn: $stateMachine.holdDuringFocus)
+                if stateMachine.holdDuringFocus {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(
+                            (activityDetector.focusFilterHeld || activityDetector.automationFocusHeld)
+                                ? "Focus hold active · Managed via System Settings → Focus or automation."
+                                : "Add the DevStretch Focus Filter in System Settings → Focus (or use devstretch://focus?hold=on) to hold reminders during Focus."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Focus Settings…") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.Focus-Settings.extension") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
+                }
                 Text("Due reminders wait silently until you are free, then appear once.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -672,6 +755,12 @@ private struct ShortcutRecorderButton: View {
         }
         .buttonStyle(.bordered)
         .onDisappear { stopRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+            stopRecording()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            stopRecording()
+        }
     }
 
     private func startRecording() {
@@ -679,22 +768,25 @@ private struct ShortcutRecorderButton: View {
         errorMessage = nil
         isRecording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated {
-                switch HotKeyCombo.record(keyCode: event.keyCode, modifierFlags: event.modifierFlags) {
+            let keyCode = event.keyCode
+            let modifierFlags = event.modifierFlags
+            let consume = MainActor.assumeIsolated { () -> Bool in
+                switch HotKeyCombo.record(keyCode: keyCode, modifierFlags: modifierFlags) {
                 case .ignore:
-                    return nil
+                    return true
                 case .cancel:
                     stopRecording()
-                    return nil
+                    return true
                 case let .rejected(message):
                     errorMessage = message
-                    return nil
+                    return true
                 case let .accepted(combo):
                     stopRecording()
                     shortcut.setCombo(combo)
-                    return nil
+                    return true
                 }
             }
+            return consume ? nil : event
         }
     }
 
@@ -767,18 +859,11 @@ private struct HistorySettings: View {
             if !stateMachine.history.isEmpty || !stateMachine.skippedHistory.isEmpty {
                 Section("Daily totals") {
                     DisclosureGroup("Show all days") {
-                        let recent = activity.reversed().filter { $0.completed > 0 || $0.skipped > 0 }
-                        if recent.isEmpty {
-                            ForEach(stateMachine.dailyHistory, id: \.day) { day in
-                                LabeledContent(day.day.formatted(date: .abbreviated, time: .omitted), value: "\(day.count) completed")
-                            }
-                        } else {
-                            ForEach(recent) { item in
-                                LabeledContent(
-                                    item.day.formatted(date: .abbreviated, time: .omitted),
-                                    value: item.skipped > 0 ? "\(item.completed) done · \(item.skipped) skipped" : "\(item.completed) done"
-                                )
-                            }
+                        ForEach(stateMachine.allDailyActivity) { item in
+                            LabeledContent(
+                                item.day.formatted(date: .abbreviated, time: .omitted),
+                                value: item.skipped > 0 ? "\(item.completed) done · \(item.skipped) skipped" : "\(item.completed) done"
+                            )
                         }
                     }
                     Button("Clear History…", role: .destructive) { clearHistory = true }

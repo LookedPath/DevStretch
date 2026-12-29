@@ -44,10 +44,6 @@ final class AppServices {
             sessionWindowController?.presentSessionPopup()
         }
 
-        stateMachine.onSessionFinished = { [weak sessionWindowController] in
-            sessionWindowController?.presentCompletion()
-        }
-
         stateMachine.onCloseSessionWindow = { [weak sessionWindowController] in
             sessionWindowController?.closeSessionPopupProgrammatically()
         }

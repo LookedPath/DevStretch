@@ -13,8 +13,8 @@ A native macOS 14+ menu bar app for guided desk stretches. It runs without a Doc
 
 ## Settings
 
-- **General** manages launch at login, the customizable global shortcut (defaults to Control-Option-Command-S), work networks (with automatic router MAC pinning), notification testing, exercise chimes, automation URL commands, and a link to History. Test banners never start or snooze a session.
-- **Schedule** controls working days, reminder/snooze intervals, repeat reminders for unanswered banners, automatic holds during meetings/screen sharing/Focus modes, idle detection, and breaks. All weekdays are enabled by default, with a 60-minute interval and a 10-minute snooze. Enabled breaks apply every day, including overnight. Overlapping breaks run continuously. Equal start and end times disable a window.
+- **General** manages launch at login, the customizable global shortcut (defaults to Control-Option-Command-S), work networks (with automatic router MAC pinning) or an optional **Remind on any network** mode, notification testing, exercise chimes, automation URL commands, and a link to History. Test banners never start or snooze a session.
+- **Schedule** controls working days, optional working hours (including overnight shifts), reminder/snooze intervals, repeat reminders for unanswered banners, automatic holds during meetings/screen sharing/Focus modes, idle detection, and breaks. All weekdays are enabled by default, with a 60-minute interval and a 10-minute snooze. Enabled breaks apply every day, including overnight. Overlapping breaks run continuously. Equal start and end times disable a window.
 - **Routine** lets you expand each exercise to change timing, repetitions, order or inclusion. Keep at least one exercise enabled. Edits take effect next session. Automatic timer start defaults to on. Automatic advancement defaults to off and can also complete the last step.
 - **History** tracks completed and skipped sessions locally (up to 1,000 entries each), workday-aware current/best streaks, completion rate, and a 14-day chart. Turning recording off keeps previous entries until you choose **Clear History…**.
 - **Appearance** controls the menu countdown, reduced motion and illustration style. The app also respects the system Reduce Motion setting.
@@ -53,7 +53,7 @@ DevStretch supports Apple Shortcuts actions (**Start Stretch Session**, **Snooze
 - **Space** starts or pauses the timer. **Command-R** resets it.
 - **Return** advances or finishes. **Command-Left** goes back.
 - Choosing a side starts that side from its beginning. Exercise timers and animations stay in sync.
-- **Show Active Session** brings the existing window forward. Closing early restores the preceding countdown, pause, or due state. Completion starts a fresh interval at work and shows a brief summary.
+- **Show Active Session** brings the existing window forward. Closing early restores the preceding countdown, pause, or due state. Completion closes the window and starts a fresh interval at work.
 
 ## Updates and installation
 

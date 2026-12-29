@@ -929,7 +929,7 @@ final class AppStateMachineTests: XCTestCase {
     }
 
     func testRoutineOverridesMergeWithBundledUpdatesAndMigrateLegacy() throws {
-        var v1 = RoutineDocument.fallback
+        let v1 = RoutineDocument.fallback
         var editedV1 = v1
         editedV1.exercises[1].holdSeconds = 8
         editedV1.exercises[1].reps = 3
@@ -1247,5 +1247,174 @@ final class AppStateMachineTests: XCTestCase {
         if case let .accepted(combo) = HotKeyCombo.record(keyCode: UInt16(kVK_F12), modifierFlags: []) {
             XCTAssertEqual(combo.displayString, "F12")
         } else { XCTFail("Expected F12 to be accepted") }
+    }
+
+    func testAllDailyActivityIncludesOlderThanFourteenDaysAndMergesSkips() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let base = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12, minute: 0))!
+        time = base
+        let m = makeMachine(calendar: calendar)
+        m.recordHistory = true
+
+        // 30 days ago: 2 completed, 1 skipped
+        time = calendar.date(byAdding: .day, value: -30, to: base)!
+        for _ in 0..<2 {
+            m.startSessionNow()
+            for _ in 0..<m.routine.exercises.count { m.markCurrentExerciseComplete() }
+        }
+        m.evaluateTick()
+        time.addTimeInterval(3600)
+        m.evaluateTick()
+        m.skip()
+
+        // 20 days ago: 1 skipped only
+        time = calendar.date(byAdding: .day, value: -20, to: base)!
+        m.evaluateTick()
+        time.addTimeInterval(3600)
+        m.evaluateTick()
+        m.skip()
+
+        // Today: 1 completed
+        time = base
+        m.startSessionNow()
+        for _ in 0..<m.routine.exercises.count { m.markCurrentExerciseComplete() }
+
+        let recent = m.recentActivity(days: 14)
+        let recentCompleted = recent.reduce(0) { $0 + $1.completed }
+        let recentSkipped = recent.reduce(0) { $0 + $1.skipped }
+        XCTAssertEqual(recentCompleted, 1)
+        XCTAssertEqual(recentSkipped, 0)
+
+        let all = m.allDailyActivity
+        XCTAssertEqual(all.count, 3)
+        XCTAssertEqual(all[0].day, calendar.startOfDay(for: base))
+        XCTAssertEqual(all[0].completed, 1)
+        XCTAssertEqual(all[0].skipped, 0)
+
+        let twentyDaysAgo = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -20, to: base)!)
+        XCTAssertEqual(all[1].day, twentyDaysAgo)
+        XCTAssertEqual(all[1].completed, 0)
+        XCTAssertEqual(all[1].skipped, 1)
+
+        let thirtyDaysAgo = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -30, to: base)!)
+        XCTAssertEqual(all[2].day, thirtyDaysAgo)
+        XCTAssertEqual(all[2].completed, 2)
+        XCTAssertEqual(all[2].skipped, 1)
+    }
+
+    func testAllowAnyNetworkRunsWithoutGatewayAndRespectsSchedule() {
+        let localNetwork = MockNetworkMonitor(initialGateway: nil)
+        let m = AppStateMachine(
+            routineStore: RoutineStore(defaults: testDefaults),
+            networkMonitor: localNetwork,
+            notificationManager: sender,
+            defaults: testDefaults,
+            enableLiveTimers: false,
+            activeHolds: { [unowned self] in self.holds },
+            clock: { [unowned self] in self.time }
+        )
+
+        XCTAssertTrue(m.needsNetworkSetup)
+        XCTAssertEqual(m.state, .offWork)
+
+        m.allowAnyNetwork = true
+        XCTAssertFalse(m.needsNetworkSetup)
+        XCTAssertTrue(m.isOnWorkNetwork)
+        XCTAssertTrue(m.isAtWork)
+        XCTAssertEqual(m.state, .countdown)
+
+        m.workDays = []
+        XCTAssertEqual(m.state, .offWork)
+        XCTAssertEqual(m.statusTitle, "Day off")
+
+        m.workDays = Set(1...7)
+        XCTAssertEqual(m.state, .countdown)
+
+        m.addGateway("10.0.0.1")
+        m.allowAnyNetwork = false
+        XCTAssertEqual(m.state, .offWork)
+        XCTAssertFalse(m.isReconnecting)
+        XCTAssertEqual(m.gateways, ["10.0.0.1"])
+    }
+
+    func testWorkingHoursStartStopOvernightAndActiveSessionPreservation() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        func utc(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Date {
+            calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+        }
+
+        time = utc(2026, 12, 29, 8, 30)
+        let m = makeMachine(calendar: calendar)
+        m.allowAnyNetwork = true
+        m.workingHours = WorkingHoursWindow(isEnabled: true, startHour: 9, startMinute: 0, endHour: 18, endMinute: 0)
+
+        XCTAssertEqual(m.state, .offWork)
+        XCTAssertFalse(m.isAtWork)
+        XCTAssertTrue(m.isOutsideWorkingHours)
+        XCTAssertEqual(m.statusTitle, "Outside working hours")
+
+        time = utc(2026, 12, 29, 9, 0)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertTrue(m.isAtWork)
+        XCTAssertEqual(m.remainingSeconds, 3600)
+
+        time = utc(2026, 12, 29, 17, 55)
+        m.evaluateTick()
+        m.startSessionNow()
+        XCTAssertEqual(m.state, .inSession)
+
+        time = utc(2026, 12, 29, 18, 5)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .inSession)
+        XCTAssertFalse(m.isAtWork)
+
+        for _ in 0..<m.routine.exercises.count { m.markCurrentExerciseComplete() }
+        XCTAssertEqual(m.state, .offWork)
+        XCTAssertTrue(m.isOutsideWorkingHours)
+
+        // Equal start/end disables the working-hours restriction.
+        time = utc(2026, 12, 29, 20, 0)
+        m.workingHours = WorkingHoursWindow(isEnabled: true, startHour: 9, startMinute: 0, endHour: 9, endMinute: 0)
+        XCTAssertTrue(m.isAtWork)
+        XCTAssertEqual(m.state, .countdown)
+
+        // Overnight shift: 22:00–06:00.
+        time = utc(2026, 12, 29, 14, 0)
+        m.workingHours = WorkingHoursWindow(isEnabled: true, startHour: 22, startMinute: 0, endHour: 6, endMinute: 0)
+        XCTAssertFalse(m.isAtWork)
+        XCTAssertEqual(m.state, .offWork)
+
+        time = utc(2026, 12, 29, 23, 0)
+        m.evaluateTick()
+        XCTAssertTrue(m.isAtWork)
+        XCTAssertEqual(m.state, .countdown)
+
+        time = utc(2026, 12, 30, 0, 0)
+        m.evaluateTick()
+        XCTAssertTrue(m.isAtWork)
+        XCTAssertEqual(m.state, .awaitingUser)
+
+        time = utc(2026, 12, 30, 5, 30)
+        m.evaluateTick()
+        XCTAssertTrue(m.isAtWork)
+        XCTAssertEqual(m.state, .awaitingUser)
+
+        // Sleeping across 06:00 into the next shift starts a fresh countdown instead of firing a stale reminder.
+        let beforeEnd = utc(2026, 12, 30, 5, 45)
+        let afterEnd = utc(2026, 12, 30, 6, 15)
+        let schedule = ReminderSchedule(
+            days: Set(1...7),
+            workingHours: m.workingHours,
+            breaks: [],
+            calendar: calendar
+        )
+        XCTAssertTrue(schedule.crossedTimeOff(from: beforeEnd, to: afterEnd))
+        time = utc(2026, 12, 30, 22, 0)
+        m.evaluateTick()
+        XCTAssertEqual(m.state, .countdown)
+        XCTAssertEqual(m.remainingSeconds, 3600)
     }
 }

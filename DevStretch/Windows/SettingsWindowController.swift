@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -31,6 +32,7 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
     }
 
     private var window: NSWindow?
+    private var cancellables = Set<AnyCancellable>()
     private let stateMachine: AppStateMachine
     private let networkMonitor: NetworkMonitor
     private let notificationManager: NotificationManager
@@ -47,6 +49,16 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
         self.notificationManager = notificationManager
         self.launchAtLoginManager = launchAtLoginManager
         super.init()
+
+        navigation.$page
+            .receive(on: RunLoop.main)
+            .sink { [weak self] page in
+                let id = NSToolbarItem.Identifier(page.rawValue)
+                if self?.window?.toolbar?.selectedItemIdentifier != id {
+                    self?.window?.toolbar?.selectedItemIdentifier = id
+                }
+            }
+            .store(in: &cancellables)
     }
 
     func showSettings() {
@@ -102,7 +114,7 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
         toolbar.displayMode = .iconAndLabel
         newWindow.toolbarStyle = .preference
         newWindow.toolbar = toolbar
-        toolbar.selectedItemIdentifier = identifiers.first
+        toolbar.selectedItemIdentifier = NSToolbarItem.Identifier(navigation.page.rawValue)
         newWindow.isReleasedWhenClosed = false
         // Normal window level so Settings goes behind other apps whenever unfocused
         newWindow.level = .normal

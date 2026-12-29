@@ -8,7 +8,6 @@ final class KeyableFloatingPanel: NSPanel {
 
 @MainActor
 final class SessionWindowController: NSObject, NSWindowDelegate {
-    private var showingCompletion = false
     private var panel: KeyableFloatingPanel?
     private let stateMachine: AppStateMachine
     private var isClosingProgrammatically = false
@@ -21,12 +20,11 @@ final class SessionWindowController: NSObject, NSWindowDelegate {
     func presentSessionPopup() {
         let panel = ensurePanel()
 
-        if panel.isVisible && !showingCompletion {
+        if panel.isVisible {
             NSApp.activate()
             panel.makeKeyAndOrderFront(nil)
             return
         }
-        showingCompletion = false
         let contentView = SessionPopupView(stateMachine: stateMachine)
         panel.contentView = NSHostingView(rootView: contentView)
         panel.setContentSize(NSSize(width: 470, height: 610))
@@ -34,19 +32,6 @@ final class SessionWindowController: NSObject, NSWindowDelegate {
         centerPanelOnActiveScreen(panel)
 
         // Properly foreground window for an LSUIElement (.accessory) menu bar app
-        NSApp.activate()
-        panel.makeKeyAndOrderFront(nil)
-        panel.orderFrontRegardless()
-    }
-
-    func presentCompletion() {
-        let panel = ensurePanel()
-        showingCompletion = true
-        panel.contentView = NSHostingView(rootView: CompletionView(stateMachine: stateMachine) { [weak self] in
-            self?.closeSessionPopupProgrammatically()
-        })
-        panel.setContentSize(NSSize(width: 360, height: 240))
-        centerPanelOnActiveScreen(panel)
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
@@ -109,7 +94,7 @@ final class SessionWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         panel?.contentView = nil
-        guard !isClosingProgrammatically, !showingCompletion else { return }
+        guard !isClosingProgrammatically else { return }
         stateMachine.handleSessionWindowClosedEarly()
     }
 }

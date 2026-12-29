@@ -7,15 +7,17 @@ struct SessionPopupView: View {
     var body: some View {
         let routine = stateMachine.sessionRoutine
         let index = stateMachine.currentExerciseIndex
+        let total = max(1, routine.exercises.count)
+        let step = min(index + 1, total)
         VStack(spacing: 12) {
             HStack {
                 Text("Desk stretch · \(routine.durationLabel)")
                 Spacer()
-                Text("Step \(index + 1) of \(routine.exercises.count)")
+                Text("Step \(step) of \(total)")
                     .foregroundStyle(Color.accentColor)
             }
             .font(.subheadline.weight(.semibold))
-            ProgressView(value: Double(index + 1), total: Double(routine.exercises.count))
+            ProgressView(value: Double(step), total: Double(total))
                 .accessibilityLabel("Exercise progress")
             if routine.exercises.indices.contains(index) {
                 ExerciseStep(stateMachine: stateMachine, exercise: routine.exercises[index])
@@ -150,28 +152,8 @@ private struct ExerciseStep: View {
     }
 
     private func sound(_ name: String) {
-        guard chimes, let sound = NSSound(named: NSSound.Name(name)) else { return }
+        guard chimes, let sound = NSSound(named: NSSound.Name(name))?.copy() as? NSSound else { return }
         sound.volume = 0.45
         sound.play()
-    }
-}
-
-struct CompletionView: View {
-    @ObservedObject var stateMachine: AppStateMachine
-    let close: () -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(.green)
-            Text("Session complete").font(.title2.bold())
-            Text("\(stateMachine.sessionRoutine.countLabel) · \(stateMachine.sessionRoutine.durationLabel) routine")
-            Text(stateMachine.statusSubtitle).foregroundStyle(.secondary)
-            Button("Done", action: close).keyboardShortcut(.defaultAction)
-        }
-        .frame(width: 360, height: 240)
-        .task {
-            do { try await Task.sleep(for: .seconds(6)) } catch { return }
-            if stateMachine.state != .inSession { close() }
-        }
     }
 }

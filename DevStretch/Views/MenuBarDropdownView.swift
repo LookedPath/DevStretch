@@ -10,7 +10,7 @@ struct MenuBarDropdownView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var needsSetup: Bool {
-        stateMachine.workGatewayIP.isEmpty && stateMachine.state == .offWork
+        stateMachine.needsNetworkSetup && stateMachine.state == .offWork
     }
 
     var body: some View {

@@ -82,7 +82,7 @@ final class SystemActivityDetector: ObservableObject {
         for device in devices {
             guard CMIOObjectHasProperty(device, &runningProp) else { continue }
             var running: UInt32 = 0
-            var runningSize = UInt32(MemoryLayout<UInt32>.size)
+            let runningSize = UInt32(MemoryLayout<UInt32>.size)
             var used: UInt32 = 0
             if CMIOObjectGetPropertyData(device, &runningProp, 0, nil, runningSize, &used, &running) == noErr,
                running != 0 {
