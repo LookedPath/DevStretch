@@ -1,0 +1,7 @@
+DevStretch 2026.12.7 fixes the menu bar popup when a stretch is due.
+
+Fixes & improvements:
+- The menu bar popup no longer shows a translucent strip below Settings and Quit when a stretch is due.
+
+Already using DevStretch? Choose Check for Updates… in the menu bar.
+Installing for the first time? Open DevStretch-v2026.12.7.dmg, drag DevStretch into Applications, eject the disk image, and launch the app from Applications. Requires macOS 14 or later on Apple Silicon or Intel.

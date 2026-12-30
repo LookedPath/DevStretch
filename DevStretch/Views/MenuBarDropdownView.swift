@@ -95,6 +95,7 @@ struct MenuBarDropdownView: View {
         }
         .padding(16)
         .frame(width: 290)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var pauseMenu: some View {
